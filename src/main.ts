@@ -482,48 +482,93 @@ function recordSheet(editDate?: string, startDate = recordDate()) {
     items.length
       ? `<details><summary>0원 항목 ${items.length}개</summary><fieldset>${items.map((i) => amountField(i.id, esc(i.name), 0)).join('')}</fieldset></details>`
       : '';
-  const date0 = editDate ?? startDate;
-  openSheet(`<form class="record-form">${sheetHead(editDate ? dateLong(editDate) : '잔액 기록')}
-    ${editDate ? '' : `<label class="field"><span>날짜</span><input type="date" name="@date" required max="${recordDate()}" value="${date0}"/></label><p class="fine" id="hint"></p>`}
-    <div id="fields">${fields(date0)}</div>
+  let date = editDate ?? startDate;
+  let month = date.slice(0, 7);
+  const max = recordDate();
+  const exists = () => data.snapshots.some((s) => s.date === date);
+  openSheet(`<form class="record-form">${sheetHead(exists() ? '기록 수정' : '잔액 기록')}
+    <div class="field"><span>날짜</span><button type="button" class="date-btn" aria-expanded="false" aria-controls="picker"><span></span>${icon('<rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M8 3v4M16 3v4"/>')}</button></div>
+    <div id="picker" hidden></div>
+    <p class="fine" id="hint"></p>
+    <div id="fields">${fields(date)}</div>
     <div class="save"><p>순자산 <b id="net"></b></p><button class="primary">저장</button></div>
-    ${editDate ? '<button type="button" class="link danger" data-act="delete-record">이 기록 삭제</button>' : ''}</form>`);
+    <button type="button" class="link danger" data-del>이 기록 삭제</button></form>`);
   const form = $<HTMLFormElement>('form', sheet);
-  const dateEl = form.querySelector<HTMLInputElement>('[type=date]');
-  const getDate = () => editDate ?? dateEl!.value;
+  const dateBtn = $<HTMLButtonElement>('.date-btn', form);
+  const picker = $<HTMLElement>('#picker', form);
+  const del = $<HTMLElement>('[data-del]', form);
   const values = () =>
     Object.fromEntries([...form.querySelectorAll<HTMLInputElement>('#fields input')].map((i) => [i.name, readAmount(i)]));
   const refresh = () => {
     $('#net', form).textContent = won(totals(data, { date: '', values: values() }).net);
-    if (dateEl)
-      $('#hint', form).textContent = data.snapshots.some((s) => s.date === getDate())
-        ? '이 날짜의 기록이 있어서 저장하면 덮어써요.'
-        : '바뀐 금액만 고치세요. 나머지는 가까운 기록에서 가져왔어요.';
+    $('.date-btn span', form).textContent = `${dateLong(date)} (${'일월화수목금토'[new Date(date + 'T00:00:00Z').getUTCDay()]})`;
+    $('h2', form).textContent = exists() ? '기록 수정' : '잔액 기록';
+    del.hidden = !exists();
+    $('#hint', form).textContent = exists()
+      ? '이 날짜의 기록을 고치고 있어요.'
+      : '바뀐 금액만 고치세요. 나머지는 가까운 기록에서 가져왔어요.';
+  };
+  const drawPicker = () => {
+    const first = `${month}-01`;
+    const lead = new Date(first + 'T00:00:00Z').getUTCDay();
+    const days = +fromDay(toDay(addMonths(first, 1)) - 1).slice(8);
+    const recorded = new Set(data.snapshots.map((s) => s.date));
+    picker.innerHTML = `<div class="month">
+        <button type="button" data-pm="-1" aria-label="이전 달">${icon('<path d="M15 5l-7 7 7 7"/>')}</button><h3 aria-live="polite">${monthLong(first)}</h3>
+        <button type="button" data-pm="1" aria-label="다음 달" ${month >= max.slice(0, 7) ? 'disabled' : ''}>${icon('<path d="M9 5l7 7-7 7"/>')}</button></div>
+      <div class="calendar">${['일', '월', '화', '수', '목', '금', '토'].map((w) => `<span aria-hidden="true">${w}</span>`).join('')}${'<i></i>'.repeat(lead)}${Array.from(
+        { length: days },
+        (_, i) => {
+          const d = `${month}-${String(i + 1).padStart(2, '0')}`;
+          return `<button type="button" class="day ${recorded.has(d) ? 'has' : ''}" data-pick="${d}" aria-pressed="${d === date}" aria-label="${dateLong(d)}${recorded.has(d) ? ', 기록 있음' : ''}" ${d > max ? 'disabled' : ''}><span>${i + 1}</span></button>`;
+        },
+      ).join('')}</div>`;
+  };
+  const showPicker = (open: boolean) => {
+    picker.hidden = !open;
+    dateBtn.setAttribute('aria-expanded', String(open));
   };
   let dirty = false;
-  form.oninput = (e) => {
-    if (e.target === dateEl) {
-      if (!dirty && dateEl!.value) $('#fields', form).innerHTML = fields(dateEl!.value);
-    } else dirty = true;
+  form.oninput = () => {
+    dirty = true;
     refresh();
+  };
+  dateBtn.onclick = () => {
+    month = date.slice(0, 7);
+    drawPicker();
+    showPicker(picker.hidden === true);
+  };
+  picker.onclick = (e) => {
+    const b = (e.target as Element).closest('button');
+    if (!b || b.disabled) return;
+    if (b.dataset.pm) {
+      month = addMonths(`${month}-01`, Number(b.dataset.pm)).slice(0, 7);
+      drawPicker();
+      return;
+    }
+    date = b.dataset.pick!;
+    // 금액을 고치던 중이면 적은 값을 그대로 두고 날짜만 바꾼다
+    if (!dirty) $('#fields', form).innerHTML = fields(date);
+    showPicker(false);
+    refresh();
+    dateBtn.focus();
   };
   form.onsubmit = (e) => {
     e.preventDefault();
-    if (commit(putSnapshot(data, getDate(), values()))) {
+    if (commit(putSnapshot(data, date, values()))) {
       sheet.close();
-      toast(`${dateLong(getDate())} 잔액을 저장했어요.`);
+      toast(`${dateLong(date)} 잔액을 저장했어요.`);
       askPersist();
     }
   };
-  const del = form.querySelector<HTMLElement>('[data-act=delete-record]');
-  if (del)
-    del.onclick = async () => {
-      if (
-        (await confirmSheet('이 기록을 삭제할까요?', `${dateLong(editDate!)}의 잔액이 모두 지워져요.`, '기록 삭제', true)) &&
-        commit({ ...data, snapshots: data.snapshots.filter((s) => s.date !== editDate) })
-      )
-        toast('기록을 삭제했어요.');
-    };
+  del.onclick = async () => {
+    const target = date;
+    if (
+      (await confirmSheet('이 기록을 삭제할까요?', `${dateLong(target)}의 잔액이 모두 지워져요.`, '기록 삭제', true)) &&
+      commit({ ...data, snapshots: data.snapshots.filter((s) => s.date !== target) })
+    )
+      toast('기록을 삭제했어요.');
+  };
   refresh();
 }
 
@@ -707,6 +752,13 @@ view.addEventListener(
   },
   true,
 );
+
+// 아이폰 Safari는 viewport 설정만으로는 확대가 막히지 않는다
+for (const type of ['gesturestart', 'gesturechange', 'dblclick'])
+  document.addEventListener(type, (e) => e.preventDefault(), { passive: false });
+document.addEventListener('contextmenu', (e) => {
+  if (!(e.target as Element).closest('input, textarea')) e.preventDefault();
+});
 
 document.addEventListener('click', (e) => {
   // 바깥쪽을 누르면 닫되, 여러 값을 입력하는 기록 시트는 실수로 닫히지 않게 한다

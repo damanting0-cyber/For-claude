@@ -1,6 +1,6 @@
 const PREFIX = 'networth-';
-const CACHE = PREFIX + '3c511ab12d97';
-const FILES = ["./apple-touch-icon.png", "./assets/PretendardVariable-CJuje-Rk.woff2", "./assets/index-Bz8gXLch.css", "./assets/index-CyqEk6dT.js", "./icon-192.png", "./icon-512.png", "./index.html", "./licenses/Pretendard-LICENSE.txt", "./manifest.webmanifest"];
+const CACHE = PREFIX + 'cb4b99563ef6';
+const FILES = ["./apple-touch-icon.png", "./assets/PretendardVariable-CJuje-Rk.woff2", "./assets/index-D6_oskeJ.js", "./assets/index-DC4AdN3p.css", "./icon-192.png", "./icon-512.png", "./index.html", "./licenses/Pretendard-LICENSE.txt", "./manifest.webmanifest"];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(
