@@ -20,7 +20,7 @@ const toastEl = $<HTMLElement>('#toast');
 type Tab = 'home' | 'records' | 'forecast' | 'settings';
 const loaded = store.load();
 let data: Data = loaded.data;
-const ui = { tab: 'home' as Tab, range: 6, basis: 12, horizon: 60, month: '' };
+const ui = { tab: 'home' as Tab, range: 6, basis: 12, horizon: 60, month: '', zeroOpen: false };
 
 const isIOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Mac/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
 const isApp = matchMedia('(display-mode: standalone)').matches || (navigator as { standalone?: boolean }).standalone === true;
@@ -129,13 +129,14 @@ function homeView() {
     ${teaser}
     <button class="primary" data-act="record">잔액 기록하기</button>
     ${KINDS.map((k) => group(k, KIND_LABEL[k], t[k])).join('')}
+    ${zeroItems()}
     <button class="secondary" data-act="add">항목 추가</button>`;
 }
 
 function group(kind: Kind, title: string, total: number) {
-  const items = data.items.filter((i) => i.kind === kind);
-  if (!items.length) return '';
   const values = latest(data)?.values ?? {};
+  const items = data.items.filter((i) => i.kind === kind && values[i.id]);
+  if (!items.length) return '';
   const cats = [...new Set(items.map((i) => i.category))]
     .map((c) => {
       const list = items.filter((i) => i.category === c).sort((a, b) => (values[b.id] ?? 0) - (values[a.id] ?? 0));
@@ -150,6 +151,34 @@ function group(kind: Kind, title: string, total: number) {
         ${list.map((i) => `<button class="item" data-act="edit" data-v="${i.id}"><span>${esc(i.name)}</span><b>${won(values[i.id] ?? 0)}</b></button>`).join('')}</div>`;
     })
     .join('')}</section>`;
+}
+
+/** 지금 0원인 항목은 접어 두고, 여기서 바로 지울 수 있게 한다. */
+function zeroItems() {
+  const values = latest(data)?.values ?? {};
+  const items = data.items.filter((i) => !values[i.id]);
+  if (!items.length) return '';
+  return `<details class="zero" ${ui.zeroOpen ? 'open' : ''}><summary>0원 항목 ${items.length}개</summary>${items
+    .map(
+      (i) => `<div class="zero-row"><button class="item" data-act="edit" data-v="${i.id}"><span>${esc(i.name)}</span></button>
+      <button class="link danger" data-act="delete" data-v="${i.id}" aria-label="${esc(i.name)} 삭제">삭제</button></div>`,
+    )
+    .join('')}</details>`;
+}
+
+async function deleteItem(item: Item) {
+  const days = data.snapshots.filter((s) => s.values[item.id]).length;
+  const body = days
+    ? `금액이 있던 지난 기록 ${days}일에서도 빠져서 과거 순자산이 달라져요. 설정에서 되돌릴 수 있어요.`
+    : '금액이 있던 기록은 없어요.';
+  if (!(await confirmSheet(`‘${item.name}’ 항목을 삭제할까요?`, body, '항목 삭제', true))) return;
+  try {
+    store.keepUndo(data);
+  } catch {
+    toast('저장 공간이 부족해 삭제하지 않았어요.');
+    return;
+  }
+  if (commit(removeItem(data, item.id))) toast('항목을 삭제했어요.');
 }
 
 /* ---------- 기록 ---------- */
@@ -426,14 +455,7 @@ function itemSheet(item?: Item) {
     }
   };
   const del = form.querySelector<HTMLElement>('[data-act=delete-item]');
-  if (del && item)
-    del.onclick = async () => {
-      if (
-        (await confirmSheet(`‘${item.name}’ 항목을 삭제할까요?`, '지난 기록에서도 빠져서 과거 순자산이 달라져요. 해지했거나 이미 받거나 낸 돈이라면 금액을 0원으로 바꾸세요.', '항목 삭제', true)) &&
-        commit(removeItem(data, item.id))
-      )
-        toast('항목을 삭제했어요.');
-    };
+  if (del && item) del.onclick = () => void deleteItem(item);
 }
 
 /** 시간대가 바뀌어도 가장 최근 기록보다 이전 날짜에 저장되지 않게 한다. */
@@ -449,13 +471,17 @@ function recordSheet(editDate?: string, startDate = recordDate()) {
     const v = valuesFor(data, date);
     return KINDS
       .map((k) => {
-        const items = data.items.filter((i) => i.kind === k);
+        const items = data.items.filter((i) => i.kind === k && v[i.id]);
         return items.length
-          ? `<fieldset><legend>${KIND_LABEL[k]}</legend>${items.map((i) => amountField(i.id, esc(i.name), v[i.id] ?? 0)).join('')}</fieldset>`
+          ? `<fieldset><legend>${KIND_LABEL[k]}</legend>${items.map((i) => amountField(i.id, esc(i.name), v[i.id])).join('')}</fieldset>`
           : '';
       })
-      .join('');
+      .join('') + zeroFields(data.items.filter((i) => !v[i.id]));
   };
+  const zeroFields = (items: Item[]) =>
+    items.length
+      ? `<details><summary>0원 항목 ${items.length}개</summary><fieldset>${items.map((i) => amountField(i.id, esc(i.name), 0)).join('')}</fieldset></details>`
+      : '';
   const date0 = editDate ?? startDate;
   openSheet(`<form class="record-form">${sheetHead(editDate ? dateLong(editDate) : '잔액 기록')}
     ${editDate ? '' : `<label class="field"><span>날짜</span><input type="date" name="@date" required max="${recordDate()}" value="${date0}"/></label><p class="fine" id="hint"></p>`}
@@ -628,6 +654,7 @@ const actions: Record<string, (v: string) => void> = {
   horizon: (v) => setUi('horizon', v),
   add: () => itemSheet(),
   edit: (v) => itemSheet(data.items.find((i) => i.id === v)),
+  delete: (v) => void deleteItem(data.items.find((i) => i.id === v)!),
   record: (v) => (data.items.length ? recordSheet(v || undefined) : itemSheet()),
   day: (v) => (data.snapshots.some((s) => s.date === v) ? recordSheet(v) : recordSheet(undefined, v)),
   month: (v) => {
@@ -671,6 +698,15 @@ function setUi(key: 'range' | 'basis' | 'horizon', v: string) {
   render();
   $<HTMLElement>(`[data-act=${key}][data-v="${v}"]`).focus({ preventScroll: true });
 }
+
+view.addEventListener(
+  'toggle',
+  (e) => {
+    const d = e.target as HTMLDetailsElement;
+    if (d.matches('.zero')) ui.zeroOpen = d.open;
+  },
+  true,
+);
 
 document.addEventListener('click', (e) => {
   // 바깥쪽을 누르면 닫되, 여러 값을 입력하는 기록 시트는 실수로 닫히지 않게 한다

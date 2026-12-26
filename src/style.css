@@ -172,6 +172,12 @@ textarea {
 textarea:focus { outline: 0; border-color: var(--green); }
 .item { display: flex; justify-content: space-between; align-items: center; gap: 16px; width: 100%; min-height: 46px; text-align: left; }
 .item b { flex: none; font-weight: 600; font-variant-numeric: tabular-nums; }
+.group .item { margin-top: 6px; padding: 0 14px; border: 1px solid var(--line); border-radius: 12px; }
+details { margin-top: 24px; }
+summary { min-height: 44px; display: list-item; align-content: center; color: var(--ink-2); cursor: pointer; }
+.zero-row { display: flex; align-items: center; gap: 8px; margin-top: 6px; padding: 0 14px; border: 1px solid var(--line); border-radius: 12px; }
+.zero-row .item { flex: 1; min-width: 0; color: var(--ink-2); }
+.zero-row .link { flex: none; }
 .month { display: flex; align-items: center; justify-content: space-between; margin: 4px -10px 8px; }
 .month h2 { font-size: 20px; font-weight: 700; }
 .month button { display: grid; place-items: center; width: 44px; height: 44px; }
