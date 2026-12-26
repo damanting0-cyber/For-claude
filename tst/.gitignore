@@ -1,0 +1,17 @@
+BoxStack/.gradle/
+BoxStack/build/
+BoxStack/app/build/
+BrawlReady/app/src/main/jniLibs/
+BrawlReady/core/target/
+Browser/app/src/main/jniLibs/
+Browser/core/target/
+Browser/.gradle/
+Browser/build/
+Browser/app/build/
+KeyCursor/app/src/main/jniLibs/
+KeyCursor/core/target/
+KeyCursor/.gradle/
+KeyCursor/app/build/
+KeyCursor/build/
+KeyCursor/local.properties
+KeyCursor/.kotlin/

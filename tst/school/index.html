@@ -1,0 +1,1257 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#ffffff">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>등굣길 신호등</title>
+<style>
+:root{
+  --g:#16a34a;--gbg:#ecfdf3;--r:#dc2626;--rbg:#fef2f2;--w:#d97706;--wbg:#fffbeb;
+  --u:#64748b;--ubg:#f1f5f9;--bg:#f4f5f7;--card:#fff;--ink:#0f172a;--mute:#64748b;
+  --line:#e5e7eb;--acc:#4f46e5;
+}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%}
+html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
+*{touch-action:pan-x pan-y}
+input,select,textarea{font-size:16px}
+button{touch-action:pan-x pan-y}
+body{
+  font-family:-apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo","Pretendard","Noto Sans KR","Malgun Gothic",sans-serif;
+  background:var(--bg);color:var(--ink);display:flex;flex-direction:column;height:100vh;height:100dvh;
+  -webkit-tap-highlight-color:transparent;
+}
+button{font-family:inherit;cursor:pointer}
+.num{font-variant-numeric:tabular-nums;font-feature-settings:"tnum"}
+.hidden{display:none!important}
+
+header{background:#fff;border-bottom:1px solid var(--line);padding:calc(env(safe-area-inset-top) + 10px) 16px 0;flex:none;z-index:10}
+.top{display:flex;justify-content:space-between;align-items:baseline;max-width:640px;margin:0 auto}
+.title{font-weight:800;font-size:18px;letter-spacing:-.3px}
+.title small{font-weight:600;color:var(--mute);font-size:12px;margin-left:6px}
+#clock{font-size:20px;font-weight:800}
+.offbadge{font-size:11px;font-weight:800;background:#fef3c7;color:#92400e;padding:3px 7px;border-radius:999px;margin-right:6px;vertical-align:3px}
+.tabs{display:flex;max-width:640px;margin:6px auto 0}
+.tabs button{flex:1;border:0;background:none;padding:12px 0;font-size:15px;font-weight:700;color:var(--mute);border-bottom:3px solid transparent}
+.tabs button.on{color:var(--ink);border-color:var(--ink)}
+
+main{flex:1;overflow:auto;position:relative;-webkit-overflow-scrolling:touch}
+.tab{display:none;padding:14px 14px calc(40px + env(safe-area-inset-bottom));max-width:640px;margin:0 auto}
+.tab.on{display:block}
+#tab-map.on{position:absolute;inset:0;padding:0;max-width:none}
+
+.hint{background:var(--wbg);color:#92400e;border-radius:12px;padding:10px 12px;font-size:13px;margin-bottom:10px;line-height:1.45}
+
+/* 카드 */
+.card{background:var(--card);border-radius:16px;margin-bottom:10px;border:2px solid transparent;overflow:hidden;box-shadow:0 1px 2px rgba(0,0,0,.05);transition:border-color .2s,background .2s}
+.cmain{display:flex;align-items:center;gap:12px;padding:14px 14px 10px;cursor:pointer;user-select:none}
+.cl{flex:1;min-width:0}
+.code{font-size:22px;font-weight:900;letter-spacing:-.5px}
+.nm{font-size:14px;font-weight:600;color:#334155;line-height:1.35;word-break:keep-all}
+.meta{font-size:12px;color:var(--mute);margin-top:3px}
+.cr{text-align:right;flex:none}
+.st{font-size:13px;font-weight:800}
+.big{font-size:34px;font-weight:900;line-height:1.05;letter-spacing:-1px}
+.sub{font-size:12px;color:var(--mute);margin-top:2px}
+.bar{height:5px;background:#eef0f3;margin:0 14px 12px;border-radius:9px;overflow:hidden}
+.bar i{display:block;height:100%;width:0;background:var(--u);border-radius:9px;transition:width .9s linear}
+.card.g{border-color:var(--g);background:var(--gbg)} .card.g .st,.card.g .big{color:var(--g)} .card.g .bar i{background:var(--g)}
+.card.r{border-color:var(--r);background:var(--rbg)} .card.r .st,.card.r .big{color:var(--r)} .card.r .bar i{background:var(--r)}
+.card.warn{border-color:var(--w);background:var(--wbg)} .card.warn .st,.card.warn .big{color:var(--w)} .card.warn .bar i{background:var(--w)}
+.card.unk{border-color:#cbd5e1;background:var(--ubg)} .card.unk .st,.card.unk .big{color:var(--u)}
+.cal{display:grid;grid-template-rows:0fr;visibility:hidden;transition:grid-template-rows .3s cubic-bezier(.4,0,.2,1),visibility 0s .3s}
+.cal.open{grid-template-rows:1fr;visibility:visible;transition:grid-template-rows .3s cubic-bezier(.4,0,.2,1)}
+.calw{overflow:hidden;min-height:0}
+.calin{border-top:1px dashed #d1d5db;padding:12px 14px 14px;background:rgba(255,255,255,.7);opacity:0;transform:translateY(-8px);transition:opacity .2s,transform .3s}
+.cal.open .calin{opacity:1;transform:none}
+@media (prefers-reduced-motion:reduce){.cal,.cal.open,.calin{transition:none}}
+.cal .note{font-size:12px;color:var(--mute);margin-bottom:10px;line-height:1.45}
+.btns{display:flex;gap:8px}
+.btns .btn{flex:1}
+
+.btn{border:1px solid var(--line);background:#fff;color:var(--ink);border-radius:12px;padding:12px 10px;font-size:14px;font-weight:700}
+.btn:active{transform:scale(.98)}
+.btn.on{background:var(--g);border-color:var(--g);color:#fff}
+.btn.off{background:#334155;border-color:#334155;color:#fff}
+.btn.primary{background:var(--acc);border-color:var(--acc);color:#fff}
+.btn.ghost{background:transparent}
+.btn.danger{color:var(--r);border-color:#fecaca}
+.btn.sm{padding:8px 10px;font-size:13px}
+.btn.big{width:100%;padding:16px;font-size:16px;display:flex;flex-direction:column;align-items:center;gap:4px}
+.btn.big span{font-size:13px;font-weight:600;opacity:.9}
+.foot{margin-top:18px;text-align:center}
+.small{font-size:12px;color:var(--mute)}
+
+/* 출발하면 */
+.panel{background:#fff;border-radius:16px;padding:14px;margin:12px 0}
+.row{display:flex;align-items:center;gap:8px;margin-bottom:10px;flex-wrap:wrap}
+.row:last-child{margin-bottom:0}
+.row label{font-weight:800;font-size:14px}
+#depMode{font-size:13px;color:var(--mute);margin-left:auto}
+#depInput{flex:1 1 100%;min-width:0;font-size:20px;font-weight:800;padding:10px 12px;border:1px solid var(--line);border-radius:12px;font-family:inherit;font-variant-numeric:tabular-nums;background:#fff;color:var(--ink)}
+.shift{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;width:100%}
+.summary{display:grid;grid-template-columns:1fr 1fr 1.3fr;gap:8px;margin-bottom:12px}
+.sbox{background:#fff;border-radius:14px;padding:12px}
+.sbox .k{font-size:12px;color:var(--mute);font-weight:700}
+.sbox .v{font-size:19px;font-weight:900;margin-top:2px}
+.sbox.main{background:var(--ink);color:#fff}
+.sbox.main .k{color:#cbd5e1}
+.tl{background:#fff;border-radius:16px;padding:6px 14px}
+.seg{font-size:12px;color:var(--mute);padding:6px 0 6px 18px;border-left:2px dashed #cbd5e1;margin-left:14px}
+.stop{display:flex;align-items:center;gap:10px;padding:8px 0}
+.dot{width:30px;height:30px;border-radius:50%;flex:none;display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:900;color:#fff;background:var(--u)}
+.dot.g{background:var(--g)} .dot.r{background:var(--r)} .dot.home{background:var(--ink)}
+.stop .info{flex:1;min-width:0}
+.stop .t1{font-weight:800;font-size:14px}
+.stop .t2{font-size:12px;color:var(--mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.stop .rt{text-align:right}
+.stop .at{font-weight:800;font-size:15px}
+.badge{display:inline-block;font-size:12px;font-weight:800;padding:2px 8px;border-radius:999px;margin-top:2px}
+.badge.g{background:var(--gbg);color:var(--g)} .badge.r{background:var(--rbg);color:var(--r)} .badge.u{background:var(--ubg);color:var(--u)} .badge.w{background:var(--wbg);color:var(--w)}
+#editWalk{width:100%;margin-top:12px}
+
+/* 지도 */
+#map{position:absolute;inset:0;background:#eef1f4;overflow:hidden}
+#svgmap{position:absolute;inset:0;width:100%;height:100%;touch-action:none;user-select:none;-webkit-user-select:none;font-family:inherit}
+.smk{cursor:pointer}
+.smk rect{fill:var(--u);stroke:#fff;stroke-width:2.5}
+.smk .node{fill:#fff;stroke:var(--u);stroke-width:3}
+.smk.g .node{stroke:var(--g)} .smk.r .node{stroke:var(--r)} .smk.warn .node{stroke:var(--w)}
+.smk text{fill:#fff;font-size:14px;font-weight:800;font-variant-numeric:tabular-nums}
+.smk.g rect{fill:var(--g)} .smk.r rect{fill:var(--r)} .smk.warn rect{fill:var(--w)}
+.smk.home rect{fill:var(--ink)}
+.smk.sel rect{stroke:var(--ink);stroke-width:4}
+#svgmap.editing .smk .node{stroke:#f59e0b;stroke-dasharray:3 2}
+.mapbtns{position:absolute;top:12px;right:12px;z-index:600;display:flex;flex-direction:column;gap:8px}
+.mapbtns button{border:0;background:#fff;border-radius:12px;padding:10px 12px;font-weight:800;font-size:13px;box-shadow:0 2px 8px rgba(0,0,0,.18)}
+.topstack{position:absolute;left:56px;right:112px;top:12px;z-index:650;display:flex;flex-direction:column;gap:6px;pointer-events:none}
+.topstack>*{pointer-events:auto}
+.geomsg{background:rgba(15,23,42,.88);color:#fff;font-size:12px;line-height:1.45;padding:9px 11px;border-radius:12px}
+.mapcard{position:absolute;left:12px;right:12px;bottom:calc(12px + env(safe-area-inset-bottom));z-index:600;max-width:520px;margin:0 auto;background:#fff;border-radius:18px;padding:14px;box-shadow:0 6px 24px rgba(0,0,0,.22);border:2px solid transparent}
+.mapcard.g{border-color:var(--g)} .mapcard.r{border-color:var(--r)} .mapcard.warn{border-color:var(--w)} .mapcard.unk{border-color:#cbd5e1}
+.mapcard .head{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:10px}
+.mapcard .big{font-size:30px}
+.mapcard.g .big,.mapcard.g .st{color:var(--g)} .mapcard.r .big,.mapcard.r .st{color:var(--r)} .mapcard.warn .big,.mapcard.warn .st{color:var(--w)} .mapcard.unk .big,.mapcard.unk .st{color:var(--u)}
+.mkwrap{width:0!important;height:0!important;background:none;border:0}
+.mk{position:absolute;transform:translate(-50%,-50%);white-space:nowrap;padding:4px 9px;border-radius:999px;font-size:13px;font-weight:800;color:#fff;background:var(--u);border:2px solid #fff;box-shadow:0 2px 6px rgba(0,0,0,.3);font-variant-numeric:tabular-nums;cursor:pointer}
+.mk.g{background:var(--g)} .mk.r{background:var(--r)} .mk.warn{background:var(--w)}
+.mk.sel{outline:3px solid var(--ink);outline-offset:1px;z-index:5}
+.mk.home{background:var(--ink)}
+
+/* 시트 */
+.sheet{position:fixed;inset:0;z-index:2000;background:rgba(15,23,42,.45);display:flex;align-items:flex-end;justify-content:center}
+.sheet .box{background:#fff;width:100%;max-width:520px;border-radius:20px 20px 0 0;padding:18px 16px calc(18px + env(safe-area-inset-bottom));max-height:90vh;overflow:auto}
+.sheet h3{margin:0 0 4px;font-size:18px}
+.sheet .wr{display:flex;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid var(--line)}
+.sheet .wr span{flex:1;font-weight:700;font-size:14px}
+.sheet .wr em{font-style:normal;font-size:12px;color:var(--mute);width:62px;text-align:right}
+.sheet input{width:88px;font-size:17px;font-weight:800;padding:8px 10px;border:1px solid var(--line);border-radius:10px;text-align:right;font-variant-numeric:tabular-nums;font-family:inherit}
+.sheet .btns{margin-top:14px}
+
+#toast{position:fixed;left:50%;top:calc(104px + env(safe-area-inset-top));width:max-content;transform:translateX(-50%) translateY(-12px);background:rgba(15,23,42,.92);color:#fff;padding:11px 16px;border-radius:14px;font-size:14px;font-weight:600;opacity:0;pointer-events:none;transition:.25s;z-index:3000;max-width:90vw;text-align:center}
+#toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+
+.hist{margin-top:12px;max-height:240px;overflow:auto;border-top:1px solid #eef0f3}
+.hsum{font-size:12px;color:#334155;margin:10px 0 4px;font-weight:700}
+.hr{display:flex;align-items:center;gap:6px;padding:7px 0;border-bottom:1px solid #f1f3f5;font-size:13px;white-space:nowrap}
+.hr .day{width:36px;flex:none;color:var(--mute)}
+.hr .tm{flex:1;color:#94a3b8}
+.hr .tm b.on{color:var(--g)} .hr .tm b.off{color:#334155}
+.hr .tm i{font-style:normal;font-size:12px}
+.hr .len{width:34px;flex:none;text-align:right;font-weight:700}
+.hr .res{width:46px;flex:none;text-align:right;font-size:12px;font-weight:700;color:#475569}
+.hr .x{width:28px;height:28px;flex:none}
+.hr button{border:0;background:#f1f5f9;color:#64748b;border-radius:8px;font-size:15px}
+.hr.out{opacity:.45} .hr.out .res{color:var(--r)}
+.hr.hhead{font-size:11px;font-weight:700;color:var(--mute);padding:4px 0}
+.hr.hhead .x{height:auto}
+.hempty{font-size:12px;color:var(--mute);padding:8px 0}
+.foot .btns{max-width:420px;margin:0 auto 10px}
+.mapbtns button.on{background:var(--ink);color:#fff}
+.mt8{margin-top:8px}
+.modebar{display:flex;flex-direction:column;gap:6px}
+.mb{font-size:12px;line-height:1.4;padding:8px 10px;border-radius:12px;color:#fff;box-shadow:0 2px 8px rgba(0,0,0,.2)}
+.mb.pick{background:var(--acc)} .mb.edit{background:var(--w)} .mb.off{background:#2563eb}
+.mb button{border:0;background:rgba(255,255,255,.25);color:#fff;font-weight:800;border-radius:8px;padding:3px 8px;margin-left:4px;font-size:12px}
+.mk.drag{box-shadow:0 0 0 4px rgba(217,119,6,.45),0 2px 6px rgba(0,0,0,.3)}
+.maplist{max-height:55%;overflow:auto;padding:10px 12px}
+.maplist .lhead{display:flex;justify-content:space-between;align-items:center;margin-bottom:4px}
+.maplist .li{display:flex;align-items:center;gap:10px;padding:9px 4px;border-bottom:1px solid #f1f3f5;cursor:pointer;border-radius:10px}
+.maplist .li.sel{background:#f8fafc}
+.maplist .li.near{background:#eff6ff}
+.maplist .dot.w{background:var(--w)}
+.maplist .info{flex:1;min-width:0} .maplist .t1{font-weight:800;font-size:14px}
+.maplist .t2{font-size:12px;color:var(--mute)} .maplist .rt{text-align:right} .maplist .at{font-weight:800;font-size:14px}
+.a1btn{width:100%;margin:0 0 12px}
+#depNow,#depLive{flex:1}
+.routes{background:#fff;border-radius:16px;padding:12px;margin-bottom:12px}
+.rhead{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;font-size:14px}
+.chip{border:1px solid var(--line);background:#fff;border-radius:999px;padding:6px 11px;font-size:12px;font-weight:800;color:var(--mute)}
+.chip.on{background:var(--ink);border-color:var(--ink);color:#fff}
+.rgrid{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+.rc{position:relative;border:1px solid var(--line);background:#f8fafc;border-radius:12px;padding:8px 6px;display:flex;flex-direction:column;gap:2px;align-items:center;font-size:11px;color:var(--mute)}
+.rc b{font-size:13px;color:var(--ink)}
+.rc.best{border-color:var(--g)}
+.rc.on{background:var(--ink);border-color:var(--ink);color:#cbd5e1}
+.rc.on b{color:#fff}
+.rc i{position:absolute;top:-7px;right:6px;font-style:normal;font-size:10px;font-weight:800;background:var(--g);color:#fff;border-radius:999px;padding:1px 6px}
+.stop.skip{opacity:.5}
+.stop.skip .t1{font-weight:600}
+.seg3{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:4px}
+.seg3 button{border:1px solid var(--line);background:#f8fafc;border-radius:12px;padding:9px 4px;font-size:11px;color:var(--mute);line-height:1.35}
+.seg3 button b{font-size:13px;color:var(--ink)}
+.seg3 button.on{background:var(--acc);border-color:var(--acc);color:#e0e7ff}
+.seg3 button.on b{color:#fff}
+.pickres{margin-top:10px;background:#eef2ff;border-radius:12px;padding:10px 12px;font-size:13px;color:#3730a3;line-height:1.5}
+.pickres b{font-size:17px;color:#1e1b4b}
+.pickres span{color:#4f46e5}
+.lead{margin:0 2px 10px;font-size:13px;color:#475569;line-height:1.45}
+.lead b{color:var(--ink)}
+.guide{background:#eef2ff;border-radius:14px;padding:12px 14px;margin-bottom:10px;font-size:13px;line-height:1.55;color:#3730a3}
+.guide ol{margin:6px 0;padding-left:20px} .guide em{font-style:normal;font-weight:800}
+.status{background:#fff;border-radius:12px;padding:10px 12px;margin-bottom:10px;font-size:13px}
+.btn:active,.rc:active,.chip:active,.seg3 button:active,.tabs button:active,.mapbtns button:active,.mb button:active,.cmain:active{filter:brightness(.9)}
+.seg3 button.off{opacity:.4}
+.seg3 button b{font-size:13px}
+.panel .pickres{margin:0 0 12px}
+.pickres strong{color:#1e1b4b}
+.rc i{display:none} .rc.best i{display:block}
+.legend{align-self:flex-start;background:rgba(255,255,255,.94);border-radius:10px;padding:7px 10px;font-size:11px;line-height:1.6;color:#334155;box-shadow:0 2px 8px rgba(0,0,0,.12)}
+.legend i{display:inline-block;width:8px;height:8px;border-radius:50%;margin:0 3px 0 4px}
+.legend .lg{background:var(--g)} .legend .lr{background:var(--r)} .legend .lu{background:var(--u)}
+.topstack{left:12px}
+@media (min-width:700px){
+  .big{font-size:38px}
+}
+.card button{word-break:keep-all}
+.sig{display:inline-block;width:18px;height:18px;vertical-align:-4px;margin-right:3px;color:#94a3b8;flex:none}
+.sig.sg-go{color:#22c55e} .sig.sg-stop{color:#ff4d4d}
+.sig.lg{width:36px;height:36px;vertical-align:-3px;margin-right:8px}
+.blink{animation:blink 1s steps(2,start) infinite} @keyframes blink{50%{opacity:.35}}
+.maplist .at .sig{margin-right:5px}
+.btn .sig{margin-right:5px}
+.sig.btnic{width:32px;height:32px;margin:0;vertical-align:middle}
+.cal .btns .btn.on,.cal .btns .btn.off,.mapcard .btns .btn.on,.mapcard .btns .btn.off{display:flex;align-items:center;justify-content:center;padding-top:8px;padding-bottom:8px}
+.smk text{font-size:13px}
+.legend small{color:#64748b;font-size:9px}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="ped-go" viewBox="0 0 24 24"><rect width="24" height="24" rx="6" fill="#0f172a"/><circle cx="13.2" cy="4.8" r="2.3" fill="currentColor"/><path d="M12.6 8.4 11 13.4l3 2.6 1 4.4M11 13.4l-1.6 3.8-2.2 2.4M12.4 8.8 9.2 10.4l-1 2.8M12.8 9.2l1.8 2.8 2.8.8" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="ped-stop" viewBox="0 0 24 24"><rect width="24" height="24" rx="6" fill="#0f172a"/><circle cx="12" cy="4.8" r="2.3" fill="currentColor"/><rect x="9.4" y="8" width="5.2" height="7" rx="1.2" fill="currentColor"/><path d="M8 9.2v5.4M16 9.2v5.4M10.7 15v5.4M13.3 15v5.4" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"/></symbol>
+  <symbol id="ped-unk" viewBox="0 0 24 24"><rect width="24" height="24" rx="6" fill="#0f172a"/><path d="M8.8 9a3.2 3.2 0 1 1 4.6 2.9c-1 .5-1.4 1.1-1.4 2.3" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round"/><circle cx="12" cy="18.2" r="1.5" fill="currentColor"/></symbol>
+</svg>
+<header>
+  <div class="top">
+    <div class="title">등굣길 신호등<small>집 → 대구동중</small></div>
+    <div><span id="offBadge" class="offbadge hidden">오프라인</span><span id="clock" class="num">--:--:--</span></div>
+  </div>
+  <nav class="tabs">
+    <button data-tab="now" class="on">지금</button>
+    <button data-tab="plan">출발하면</button>
+    <button data-tab="map">지도</button>
+  </nav>
+</header>
+
+<main>
+  <!-- 지금 -->
+  <section id="tab-now" class="tab on">
+    <p class="lead"><b>지금 횡단보도 신호</b>가 초록인지, 몇 초 남았는지 보여줘요.</p>
+    <div id="guide" class="guide hidden">
+      <b>처음이라면 이렇게 하세요</b>
+      <ol><li>횡단보도 카드를 눌러요.</li><li>초록불이 <em>켜지는 순간</em> <svg class="sig sg-go" role="img" aria-label="초록 켜짐"><use href="#ped-go"/></svg>을 눌러요.</li><li><em>꺼지는 순간</em> <svg class="sig sg-stop" role="img" aria-label="초록 꺼짐"><use href="#ped-stop"/></svg>을 눌러요.</li></ol>
+      한 번 재 두면 다음 신호를 자동으로 계산해요.
+    </div>
+    <div id="status" class="status hidden"></div>
+    <div id="hint" class="hint hidden"></div>
+    <div id="cards"></div>
+    <div class="foot">
+      <div class="btns">
+        <button id="exportBtn" class="btn">기록 내보내기</button>
+        <button id="importBtn" class="btn">기록 가져오기</button>
+      </div>
+      <input id="importFile" type="file" accept="application/json,.json" class="hidden">
+      <button id="resetAll" class="btn ghost danger">전체 초기화</button>
+      <p class="small">카드를 누르면 켜짐·꺼짐 기록과 기록 내역을 볼 수 있어요.<br>누를 때마다 기록이 쌓이고, 쌓인 기록의 평균으로 신호를 계산해요.<br>기록은 이 브라우저에만 저장되니 가끔 내보내기로 백업해 두세요.</p>
+    </div>
+  </section>
+
+  <!-- 출발하면 -->
+  <section id="tab-plan" class="tab">
+    <p class="lead"><b>언제 집에서 나가면</b> 덜 기다리는지 알려줘요. A 한 곳, B·DG 한 곳만 건너면 돼요.</p>
+    <div class="panel">
+      <div id="pickRes" class="pickres num"></div>
+      <div class="row"><label>원하는 시각</label><span id="depMode"></span></div>
+      <div class="row">
+        <input id="depInput" type="time" step="1">
+        <button id="depNow" class="btn">지금 시각으로</button>
+        <button id="depLive" class="btn">실시간</button>
+      </div>
+      <div class="row shift">
+        <button class="btn sm" data-shift="-60">−1분</button>
+        <button class="btn sm" data-shift="-10">−10초</button>
+        <button class="btn sm" data-shift="10">+10초</button>
+        <button class="btn sm" data-shift="60">+1분</button>
+      </div>
+      <div class="seg3">
+        <button data-mode="before">이 시각 <b>전에</b><br>덜 기다리게</button>
+        <button data-mode="at">이 시각에<br><b>바로 출발</b></button>
+        <button data-mode="after">이 시각 <b>뒤에</b><br>덜 기다리게</button>
+      </div>
+    </div>
+    <button id="recA1" class="btn sm a1btn">A1 초록에 맞춰 나가기 · <span id="recA1t" class="num">-</span></button>
+    <div id="summary" class="summary"></div>
+    <div class="routes">
+      <div class="rhead"><b>어디서 건널까?</b><button class="chip" data-route="auto">자동(가장 빠름)</button></div>
+      <div id="rgrid" class="rgrid"></div>
+    </div>
+    <div id="timeline" class="tl"></div>
+    <button id="editWalk" class="btn">걷는 시간 고치기</button>
+  </section>
+
+  <!-- 지도 -->
+  <section id="tab-map" class="tab">
+    <div id="map"></div>
+    <div class="mapbtns">
+      <button id="btnList">목록</button>
+      <button id="btnCal">위치 보정</button>
+      <button id="btnEdit">위치 편집</button>
+    </div>
+    <div class="topstack">
+      <div class="legend">숫자 = 남은 초 <small>· 지도 © OpenStreetMap</small></div>
+      <div id="geoMsg" class="geomsg hidden"></div>
+      <div id="modeBar" class="modebar hidden"></div>
+    </div>
+    <div id="mapCard" class="mapcard"></div>
+    <div id="mapList" class="mapcard maplist hidden"></div>
+  </section>
+</main>
+
+<!-- 걷는 시간 시트 -->
+<div id="sheet" class="sheet hidden">
+  <div class="box">
+    <h3>걷는 시간 고치기</h3>
+    <p class="small" style="margin:0 0 8px">구간별 걷는 시간(초)을 고쳐 주세요.</p>
+    <div id="walkRows"></div>
+    <div class="btns">
+      <button id="walkDefault" class="btn ghost">기본값</button>
+      <button id="walkCancel" class="btn">닫기</button>
+      <button id="walkSave" class="btn primary">저장</button>
+    </div>
+  </div>
+</div>
+
+<div id="toast"></div>
+
+<script>
+'use strict';
+/* ========== 기초 데이터 ========== */
+const CYCLE = 201;
+const HOME = { name: '집 · 범어 에일린의뜰', lat: 35.8523171, lng: 128.6219925 };
+const DEF = [
+  { id:'A1', name:'빽다방 앞',            base:29204, green:37,   status:'확정',   lat:35.8538861, lng:128.6206562 },
+  { id:'A2', name:'이마트24 앞',          base:29391, green:42,   status:'추정',   lat:35.8539848, lng:128.6186018 },
+  { id:'A3', name:'다이소~욜로PC 사이',   base:null,  green:null, status:'미측정', lat:35.8542500, lng:128.6176000 },
+  { id:'B1', name:'수성시장~욜로PC 사이', base:29465, green:33,   status:'추정',   lat:35.8550500, lng:128.6172000 },
+  { id:'B2', name:'수성시장 중간',        base:29678, green:43,   status:'추정',   lat:35.8554000, lng:128.6169000 },
+  { id:'DG', name:'대구동중 앞 대각선',   base:29704, green:57,   status:'확정',   lat:35.8572740, lng:128.6161390 },
+];
+const WALK_DEF = [180, 150, 70, 55, 90, 180];
+const WALK_LABEL = ['집 → A1', 'A1 → A2', 'A2 → A3', 'A3 → B1', 'B1 → B2', 'B2 → DG'];
+const KEY = 'schoolroad.signal.v1'; // 예전 버전(옮기기용)
+const byId = Object.fromEntries(DEF.map(c => [c.id, c]));
+
+/* 예전에 내장했던 실측 기록은 지우고, 직접 누른 기록만 남김 */
+function mergeSeed(st){ st.log = st.log.filter(r => r.src !== 'seed'); delete st.seedV; return st; }
+
+/* ========== 저장 ========== */
+const KEY2 = 'schoolroad.signal.v2';
+let S = load();
+function dstr(d){ return d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate()); }
+function load(){
+  try{
+    const s = JSON.parse(localStorage.getItem(KEY2));
+    if (s && Array.isArray(s.log) && Array.isArray(s.walk) && s.walk.length === 6) return mergeSeed(s);
+  }catch(e){}
+  const n = { v:2, log:[], walk: WALK_DEF.slice() };
+  // v1(보정값 방식) → v2(기록 방식) 옮기기
+  try{
+    const o = JSON.parse(localStorage.getItem(KEY));
+    if (o){
+      if (Array.isArray(o.walk) && o.walk.length === 6) n.walk = o.walk;
+      const now = new Date(), mid = new Date(now); mid.setHours(0,0,0,0);
+      for (const id in (o.cal || {})){
+        const k = o.cal[id];
+        if (k.base == null) continue;
+        n.log.push({ id, t:'on', sod:k.base, ms: mid.getTime() + k.base*1000, d: dstr(now) });
+        if (k.green != null) n.log.push({ id, t:'off', sod:k.base + k.green, ms: mid.getTime() + (k.base + k.green)*1000, d: dstr(now) });
+      }
+    }
+  }catch(e){}
+  return mergeSeed(n);
+}
+function save(){ try{ localStorage.setItem(KEY2, JSON.stringify(S)); }catch(e){} buildModel(); }
+
+/* ========== 계산 ========== */
+const mod = (a, n) => ((a % n) + n) % n;
+const wrap = x => mod(x + CYCLE/2, CYCLE) - CYCLE/2;   // -100.5 ~ +100.5 초
+const $ = s => document.querySelector(s);
+// 내용이 바뀔 때만 다시 그림 (버튼이 누르는 도중에 교체되지 않게)
+function ico(kind, more){ return `<svg class="sig sg-${kind}${more ? ' ' + more : ''}" role="img" aria-label="${kind === 'go' ? '초록불' : kind === 'stop' ? '빨간불' : '미측정'}"><use href="#ped-${kind}"/></svg>`; }
+function kindOf(s){ return !s.known ? 'unk' : s.green ? 'go' : 'stop'; }
+function vico(v){ return ico(kindOf(v.s), 'lg' + (v.cls === 'warn' && v.s.green ? ' blink' : '')); }
+function setHTML(el, h){ if (el._h !== h){ el._h = h; el.innerHTML = h; } }
+function nowSod(){ const d = new Date(); return d.getHours()*3600 + d.getMinutes()*60 + d.getSeconds(); }
+function pad(n){ return String(n).padStart(2,'0'); }
+function fmt(s){ s = mod(Math.round(s), 86400); return pad(Math.floor(s/3600))+':'+pad(Math.floor(s%3600/60))+':'+pad(s%60); }
+function dur(s){ s = Math.round(s); if (s < 60) return s+'초'; const m = Math.floor(s/60), r = s%60; return r ? `${m}분 ${r}초` : `${m}분`; }
+const sgn = x => (x >= 0 ? '+' : '−') + Math.abs(x).toFixed(1);
+
+/* --- 기록으로 신호 추정 ---
+   켜짐 기록 = 초록 시작 시각의 관측값, 꺼짐 기록 = (초록 시작 + 초록 길이)의 관측값.
+   켜짐→꺼짐(또는 꺼짐→켜짐) 연속 기록은 초록 길이 관측값.
+   06:30~09:30은 오전 기록 전체로, 그 밖의 시각은 앞뒤 30분 안의 기록으로 따로 계산(시간대별 신호 계획이 달라서). 최근 기록일수록 무게를 크게(반감기 30일, 오늘 기록 ×2) 주고, 튀는 값은 자동 제외해서 평균. */
+const HALF_LIFE_DAYS = 30;
+const WIN_FROM = 6.5*3600, WIN_TO = 9.5*3600;   // 계산에 쓰는 시간대 06:30~09:30
+const inWin = r => r.sod >= WIN_FROM && r.sod < WIN_TO;
+function recsOf(id){ return S.log.filter(r => r.id === id).sort((a,b) => a.ms - b.ms); }
+function weight(r, now, today){ let w = Math.pow(0.5, (now - r.ms)/86400000 / HALF_LIFE_DAYS); if (r.d === today) w *= 2; return w; }
+function robustMean(arr, circ){
+  const calc = use => {
+    if (circ){
+      let sx = 0, sy = 0;
+      arr.forEach((o,i) => { if (!use[i]) return; const a = 2*Math.PI*o.x/CYCLE; sx += o.w*Math.cos(a); sy += o.w*Math.sin(a); });
+      return mod(Math.atan2(sy, sx)*CYCLE/(2*Math.PI), CYCLE);
+    }
+    let s = 0, sw = 0; arr.forEach((o,i) => { if (use[i]){ s += o.w*o.x; sw += o.w; } }); return s/sw;
+  };
+  const dev = (x, m) => circ ? wrap(x - m) : x - m;
+  let use = arr.map(() => true), mean = calc(use);
+  if (arr.length >= 3){
+    const ds = arr.map(o => Math.abs(dev(o.x, mean))).sort((a,b) => a-b);
+    const lim = Math.max(5, 3 * 1.4826 * ds[Math.floor(ds.length/2)]);
+    const u2 = arr.map(o => Math.abs(dev(o.x, mean)) <= lim);
+    if (u2.filter(Boolean).length >= 2){ use = u2; mean = calc(use); }
+  }
+  let sr = 0, sw = 0; arr.forEach((o,i) => { if (use[i]){ const e = dev(o.x, mean); sr += o.w*e*e; sw += o.w; } });
+  return { mean, spread: use.filter(Boolean).length > 1 ? Math.sqrt(sr/sw) : null, out: use.map(u => !u) };
+}
+const BAND = 30*60;   // 등굣길 시간대 밖: 그 시각 앞뒤 30분 안의 기록만 사용
+const circDay = (a, b) => Math.abs(mod(a - b + 43200, 86400) - 43200);
+function fit(c, recs, rs, fallbackGreen){
+  const now = Date.now(), today = dstr(new Date());
+  const gs = [];
+  for (let i = 1; i < recs.length; i++){
+    const a = recs[i-1], b = recs[i], dt = (b.ms - a.ms)/1000;
+    if (dt < 3 || dt > CYCLE - 3 || a.t === b.t) continue;
+    gs.push({ x: a.t === 'on' ? dt : CYCLE - dt, w: weight(b, now, today) });
+  }
+  let green = fallbackGreen, gSpread = null;
+  if (gs.length){ const r = robustMean(gs, false); green = r.mean; gSpread = r.spread; }
+  const obs = [];
+  for (const r of recs){
+    if (r.t === 'on') obs.push({ x: r.sod, w: weight(r, now, today), r });
+    else if (green != null) obs.push({ x: r.sod - green, w: weight(r, now, today), r });
+  }
+  let base = null, spread = null; const resid = new Map();
+  if (obs.length){
+    const m = robustMean(obs, true); base = m.mean; spread = m.spread;
+    obs.forEach((o,i) => resid.set(o.r, { res: wrap(o.x - base), out: m.out[i] }));
+  }
+  return { base, green: green != null ? Math.round(green) : null, greenF: green, n: obs.length, gN: gs.length, spread, gSpread, resid, rs };
+}
+let MODEL = {}, modelAt = 0;
+function buildModel(){ MODEL = {}; modelAt = Date.now(); }
+// t(자정부터 초) 시각에 맞는 신호 모델
+function eff(c, t){
+  if (t == null) t = nowSod();
+  if (Date.now() - modelAt > 60000) buildModel();
+  const morning = inWin({ sod: mod(t, 86400) });
+  const key = c.id + (morning ? ':M' : ':' + Math.floor(mod(t, 86400)/300));
+  if (MODEL[key]) return MODEL[key];
+  const rs = recsOf(c.id);
+  let m;
+  const mk = c.id + ':M';
+  const M = MODEL[mk] || (MODEL[mk] = Object.assign(fit(c, rs.filter(inWin), rs, null), { band:'M' }));
+  if (morning) m = M;
+  else {
+    const center = Math.floor(mod(t, 86400)/300)*300 + 150;
+    const near = rs.filter(r => !inWin(r) && circDay(r.sod, center) <= BAND);
+    const B = fit(c, near, rs, M.greenF);
+    m = B.n ? Object.assign(B, { band:'T', center }) : Object.assign(B, { band:'F', base:null });
+  }
+  return (MODEL[key] = m);
+}
+
+function sig(c, t){
+  const e = eff(c, t);
+  if (e.base == null || e.green == null) return { known:false, e };
+  const ph = mod(t - e.base, CYCLE);
+  if (ph < e.green) return { known:true, green:true,  remain: Math.ceil(e.green - ph), next: t + (CYCLE - ph), ph, e };
+  return               { known:true, green:false, remain: Math.ceil(CYCLE - ph),   next: t + (CYCLE - ph), ph, e };
+}
+function view(c, t){
+  const s = sig(c, t), ms = Date.now();
+  if (!s.known){
+    const e = s.e;
+    let sub = (e.base != null && e.green == null) ? '꺼짐도 눌러 주세요' : '눌러서 측정하기';
+    const last = s.e.rs[s.e.rs.length - 1];
+    if (last && ms - last.ms < CYCLE*1000){
+      const ago = Math.floor((ms - last.ms)/1000);
+      sub = last.t === 'on' ? `켜진 지 ${ago}초 · 꺼지면 빨간 사람` : `꺼진 지 ${ago}초 · 켜지면 초록 사람`;
+    }
+    return { cls:'unk', label:'미측정', big:'—', sub, short:'?', frac:0, s };
+  }
+  if (s.green){
+    const warn = s.remain <= 5;
+    return { cls: warn ? 'warn' : 'g', label: warn ? '초록 곧 꺼짐' : '초록불 · 남은 시간', big: s.remain+'초',
+             sub: `${fmt(t + s.remain)}에 꺼짐`, short: s.remain+'s', frac: s.remain / s.e.green, s };
+  }
+  const warn = s.remain <= 10;
+  return { cls: warn ? 'warn' : 'r', label: warn ? '곧 초록불' : '빨간불 · 초록까지', big: s.remain+'초',
+           sub: `다음 초록 ${fmt(s.next)}`, short: s.remain+'s', frac: 1 - s.remain / (CYCLE - s.e.green), s };
+}
+function metaText(c, t){
+  const e = eff(c, t);
+  const g = e.green != null ? `초록 ${e.green}초` + (e.gN ? `(${e.gN}회 측정)` : '') : '초록 ?';
+  const acc = e.spread != null ? ` · 오차 ±${e.spread.toFixed(1)}초` : '';
+  if (e.band === 'T') return `${g} · 이 시간대 기록 ${e.n}개${acc}`;
+  if (e.band === 'F') return '이 시간대 기록 없음';
+  if (!e.n) return '기록 없음';
+  return `${g} · 오전 기록 ${e.n}개${acc}`;
+}
+
+/* ========== 현장 기록 ========== */
+function press(id, t){
+  const now = new Date(), ms = now.getTime();
+  const sod = now.getHours()*3600 + now.getMinutes()*60 + now.getSeconds() + now.getMilliseconds()/1000;
+  const before = eff(byId[id], sod);
+  const prev = before.rs[before.rs.length - 1];
+  if (prev && prev.t === t && ms - prev.ms < 3000){ toast('방금 기록했어요 (한 번만 저장)'); return; }
+  if (navigator.vibrate) navigator.vibrate(30);
+  let pred = null;
+  if (before.n && before.band !== 'F' && before.base != null && before.greenF != null) pred = wrap((t === 'on' ? sod : sod - before.greenF) - before.base);
+  S.log.push({ id, t, ms, sod: +sod.toFixed(2), d: dstr(now) });
+  if (S.log.length > 3000) S.log = S.log.slice(-3000);
+  save();
+  const after = eff(byId[id], sod);
+  let msg;
+  const dt = prev ? (ms - prev.ms)/1000 : 0;
+  if (prev && prev.t !== t && dt >= 3 && dt <= CYCLE - 3){
+    const g = t === 'off' ? dt : CYCLE - dt;
+    msg = `${id} 초록 ${Math.round(g)}초 측정 → 평균 ${after.green}초 (${after.gN}회)`;
+  } else if (pred != null){
+    msg = `${id} ${t === 'on' ? '켜짐' : '꺼짐'} 기록 · 예측보다 ${Math.abs(pred).toFixed(1)}초 ${pred >= 0 ? '늦게' : '빨리'} 바뀜`;
+  } else if (after.green == null){
+    msg = t === 'on' ? '켜짐 기록! 꺼지는 순간 빨간 사람 버튼을 누르세요' : '꺼짐 기록! 켜지는 순간 초록 사람 버튼을 누르세요';
+  } else msg = inWin({ sod }) ? `${id} 첫 기록 완료 — 이제 기록 기준으로 계산해요` : `${id} 이 시간대 첫 기록 — 이제 이 시간대는 이 기록으로 계산해요`;
+  toast(msg); renderHist(id); tick();
+}
+function delRec(id, list){
+  const n = S.log.length;
+  S.log = S.log.filter(x => !(x.id === id && list.includes(x.ms)));
+  if (S.log.length === n) return;
+  save(); toast('기록을 지웠어요'); renderHist(id); tick();
+}
+function resetOne(id){
+  const n = S.log.filter(r => r.id === id).length;
+  if (!n){ toast('지울 기록이 없어요'); return; }
+  if (!confirm(`${id} 기록 ${n}개를 모두 지울까요?`)) return;
+  S.log = S.log.filter(r => r.id !== id); save(); toast(`${id} 기록을 지웠어요`); renderHist(id); tick();
+}
+function act(a, id){ if (a === 'on' || a === 'off') press(id, a); else if (a === 'reset') resetOne(id); }
+
+/* ========== 지금 탭 ========== */
+const cardsEl = $('#cards');
+cardsEl.innerHTML = DEF.map(c => `
+  <div class="card" data-id="${c.id}">
+    <div class="cmain">
+      <div class="cl">
+        <div class="code">${c.id}</div>
+        <div class="nm">${c.name}</div>
+        <div class="meta num" data-r="meta"></div>
+      </div>
+      <div class="cr">
+        <div class="st" data-r="st"></div>
+        <div><span data-r="ic"></span><span class="big num" data-r="big"></span></div>
+        <div class="sub num" data-r="sub"></div>
+      </div>
+    </div>
+    <div class="bar"><i data-r="bar"></i></div>
+    <div class="cal"><div class="calw"><div class="calin">
+      <div class="btns">
+        <button class="btn on" aria-label="초록 켜짐" data-act="on" data-id="${c.id}">${ico('go','btnic')}</button>
+        <button class="btn off" aria-label="초록 꺼짐" data-act="off" data-id="${c.id}">${ico('stop','btnic')}</button>
+        <button class="btn" data-act="reset" data-id="${c.id}" style="flex:.6">초기화</button>
+      </div>
+      <div class="hist" data-hist="${c.id}"></div>
+    </div></div></div>
+  </div>`).join('');
+const cardRefs = {};
+cardsEl.querySelectorAll('.card').forEach(el => {
+  const r = { el, hist: el.querySelector('.hist'), cal: el.querySelector('.cal') };
+  el.querySelectorAll('[data-r]').forEach(x => r[x.dataset.r] = x);
+  cardRefs[el.dataset.id] = r;
+});
+cardsEl.addEventListener('click', e => {
+  const d = e.target.closest('[data-del]');
+  if (d){ delRec(d.closest('.card').dataset.id, d.dataset.del.split(',').map(Number)); return; }
+  const b = e.target.closest('[data-act]');
+  if (b){ act(b.dataset.act, b.dataset.id); return; }
+  const m = e.target.closest('.cmain');
+  if (m){
+    const cal = m.parentElement.querySelector('.cal'), open = cal.classList.toggle('open');
+    m.setAttribute('aria-expanded', open);
+    if (open) renderHist(m.parentElement.dataset.id);
+  }
+});
+// 켜짐과 바로 다음 꺼짐(한 번의 초록불)을 한 묶음으로
+function loopsOf(rs){
+  const out = [];
+  for (let i = 0; i < rs.length; i++){
+    const a = rs[i], b = rs[i+1];
+    if (a.t === 'on' && b && b.t === 'off' && (b.ms - a.ms)/1000 >= 3 && (b.ms - a.ms)/1000 <= CYCLE - 3){ out.push({ on:a, off:b }); i++; }
+    else out.push(a.t === 'on' ? { on:a } : { off:a });
+  }
+  return out;
+}
+function renderHist(id){
+  const r = cardRefs[id]; if (!r || !r.cal.classList.contains('open')) return;
+  const e = eff(byId[id]);
+  if (!e.rs.length){ r.hist.innerHTML = '<div class="hempty">아직 기록이 없어요. 신호가 켜지는 순간과 꺼지는 순간을 눌러 주세요.</div>'; return; }
+  const loops = loopsOf(e.rs);
+  const days = new Set(e.rs.map(x => x.d)).size;
+  let h = `<div class="hsum">기록 ${loops.length}회 · ${days}일치` +
+    (e.gSpread != null ? ` · 초록 길이 편차 ±${e.gSpread.toFixed(1)}초` : '') + `</div>` +
+    '<div class="hr hhead"><span class="day">날짜</span><span class="tm">켜짐 → 꺼짐</span><span class="len">초록</span><span class="res">오차</span><span class="x"></span></div>';
+  h += loops.reverse().map(l => {
+    const xs = [l.on, l.off].filter(Boolean);
+    const rr = xs.map(x => eff(byId[id], x.sod).resid.get(x)).filter(Boolean);
+    const used = rr.filter(q => !q.out);
+    const out = rr.length && !used.length;
+    const res = out ? '제외' : used.length ? sgn(used.reduce((a,q) => a + q.res, 0)/used.length)+'초' : '—';
+    const d = new Date(xs[0].ms);
+    const on = l.on ? `<b class="on">${fmt(l.on.sod)}</b>` : '<i>없음</i>';
+    const off = l.off ? `<b class="off">${fmt(l.off.sod)}</b>` : '<i>없음</i>';
+    const len = l.on && l.off ? Math.round((l.off.ms - l.on.ms)/1000)+'초' : '—';
+    return `<div class="hr${out ? ' out' : ''}"><span class="day num">${d.getMonth()+1}/${d.getDate()}</span>` +
+      `<span class="tm num">${on} → ${off}</span><span class="len num">${len}</span><span class="res num">${res}</span>` +
+      `<button class="x" data-del="${xs.map(x => x.ms).join(',')}" aria-label="이 기록 지우기">×</button></div>`;
+  }).join('');
+  r.hist.innerHTML = h;
+}
+function updateCards(t){
+  for (const c of DEF){
+    const r = cardRefs[c.id], v = view(c, t);
+    r.el.className = 'card ' + v.cls;
+    r.st.textContent = v.label; setHTML(r.ic, vico(v));
+    r.big.textContent = v.big;
+    r.sub.textContent = v.sub;
+    r.meta.textContent = metaText(c, t);
+    r.bar.style.width = Math.max(0, Math.min(1, v.frac))*100 + '%';
+  }
+  const known = DEF.filter(c => sig(c, t).known);
+  $('#guide').classList.toggle('hidden', S.log.length > 0);
+  const st = $('#status');
+  st.classList.toggle('hidden', !S.log.length);
+  if (S.log.length){
+    const green = known.filter(c => sig(c, t).green).map(c => c.id);
+    setHTML(st, known.length
+      ? `측정된 곳 <b>${known.length}/6</b> · ${ico('go')}지금 초록 <b>${green.length ? green.join(', ') : '없음'}</b>`
+      : '이 시간대에 계산할 수 있는 곳이 아직 없어요. 켜짐 → 꺼짐을 눌러 주세요.');
+  }
+  const hint = $('#hint');
+  if (!inWin({ sod:t }) && S.log.length){
+    setHTML(hint, '지금은 아침 등굣길(06:30~09:30)이 아니에요. 신호가 시간대마다 달라서 <b>앞뒤 30분 기록</b>으로만 계산해요.');
+    hint.classList.remove('hidden');
+  } else hint.classList.add('hidden');
+}
+$('#resetAll').onclick = () => {
+  if (!confirm('모든 기록과 걷는 시간을 지우고 처음 상태로 되돌릴까요?')) return;
+  S = mergeSeed({ v:2, log:[], walk: WALK_DEF.slice() }); save(); toast('전체 초기화했어요');
+  DEF.forEach(c => renderHist(c.id)); tick();
+};
+$('#exportBtn').onclick = () => {
+  const blob = new Blob([JSON.stringify(S, null, 1)], { type:'application/json' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `school-signal-${dstr(new Date()).replace(/-/g,'')}.json`;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  toast(`기록 ${S.log.length}개를 파일로 내보냈어요`);
+};
+$('#importBtn').onclick = () => $('#importFile').click();
+$('#importFile').onchange = async e => {
+  const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+  try{
+    const o = JSON.parse(await f.text());
+    if (!o || !Array.isArray(o.log)) throw 0;
+    const seen = new Set(S.log.map(r => r.id + r.ms)); let add = 0;
+    for (const r of o.log){
+      if (r.src === 'seed' || !byId[r.id] || (r.t !== 'on' && r.t !== 'off') || typeof r.ms !== 'number' || typeof r.sod !== 'number') continue;
+      if (seen.has(r.id + r.ms)) continue;
+      S.log.push({ id:r.id, t:r.t, ms:r.ms, sod:r.sod, d: r.d || dstr(new Date(r.ms)) }); seen.add(r.id + r.ms); add++;
+    }
+    for (const k in (o.pos || {})){
+      const p = o.pos[k];
+      if ((k === 'HOME' || byId[k]) && Array.isArray(p) && p.length === 2 && p.every(Number.isFinite)){ S.pos = S.pos || {}; S.pos[k] = p; }
+    }
+    if (Array.isArray(o.walk) && o.walk.length === 6) S.walk = o.walk.map(x => Math.max(0, Math.round(+x || 0)));
+    save(); DEF.forEach(c => renderHist(c.id)); tick();
+    toast(`기록 ${add}개를 가져왔어요`);
+  }catch(err){ toast('파일을 읽지 못했어요'); }
+};
+
+
+/* ========== 출발하면 탭 ========== */
+/* A1·A2·A3 중 한 곳, B1·B2·DG 중 한 곳만 건너면 학교에 갈 수 있어요.
+   같은 길을 따라 걷고 어디서 건너는지만 달라진다고 보고(걷는 시간은 같음), 9가지 조합의 기다림을 비교해요. */
+const A_SET = ['A1','A2','A3'], B_SET = ['B1','B2','DG'];
+const SAFE = 3;   // 초록이 3초 미만 남았으면 건너지 않음
+let anchor = null;              // 기준 시각 (null = 실시간 지금)
+let depMode2 = 'at';           // at: 기준 시각에 출발 / after: 이후 중 최소 / before: 이전 중 최소
+let routeSel = (S.route && S.route.includes('|')) ? S.route : 'auto';
+function plan(dep, aId, bId){
+  let t = dep, walk = 0, wait = 0, unk = 0; const rows = [];
+  DEF.forEach((c, i) => {
+    const w = +S.walk[i] || 0; t += w; walk += w;
+    const s = sig(c, t), use = c.id === aId || c.id === bId;
+    let wt = 0;
+    if (use){
+      if (!s.known) unk++;
+      else if (!s.green) wt = s.remain;
+      else if (s.remain < SAFE) wt = s.remain + (CYCLE - s.e.green);   // 초록이 거의 끝나면 못 건넌다고 보고 다음 초록까지 대기
+    }
+    rows.push({ c, w, arrive:t, s, wait:wt, use });
+    t += wt; wait += wt;
+  });
+  return { dep, aId, bId, rows, walk, wait, unk, end:t };
+}
+const better = (p, q) => p.unk !== q.unk ? p.unk < q.unk : p.end < q.end;
+function allRoutes(dep){
+  const out = [];
+  for (const a of A_SET) for (const b of B_SET) out.push(plan(dep, a, b));
+  return out.sort((p, q) => better(p, q) ? -1 : better(q, p) ? 1 : 0);
+}
+function bestRoute(dep){ return allRoutes(dep)[0]; }
+let memo = new Map(), memoKey = '';
+function routeAt(dep){
+  const key = routeSel + '|' + modelAt + '|' + S.walk.join(',');
+  if (memoKey !== key || memo.size > 2000){ memo = new Map(); memoKey = key; }
+  let p = memo.get(dep);
+  if (!p){
+    if (routeSel === 'auto') p = bestRoute(dep);
+    else { const [a, b] = routeSel.split('|'); p = plan(dep, a, b); }
+    memo.set(dep, p);
+  }
+  return p;
+}
+function recA1Dep(t){
+  const w = +S.walk[0] || 0, e = eff(DEF[0], t + w);
+  if (e.base == null || e.green == null) return null;
+  return Math.ceil(t + mod(e.base - (t + w), CYCLE) - 1e-6);
+}
+// 기준 시각에서 한 주기(201초) 안을 훑어서 기다림이 가장 적은 출발 시각 찾기
+// 이후: 같은 기다림이면 가장 빠른 시각 / 이전: 같은 기다림이면 기준에 가장 가까운(늦은) 시각
+function pickDep(ref, m, span){
+  if (m === 'at') return routeAt(ref);
+  let best = null;
+  for (let k = 0; k <= span; k++){
+    const p = routeAt(m === 'after' ? ref + k : ref - k);
+    if (!best || p.unk < best.unk || (p.unk === best.unk && p.wait < best.wait)) best = p;
+  }
+  return best;
+}
+let pickCache = { key:'', p:null };
+function updatePlan(t){
+  const ref = anchor == null ? t : anchor;
+  const inp = $('#depInput');
+  if (document.activeElement !== inp) inp.value = fmt(ref);
+  $('#depMode').textContent = anchor == null ? '실시간 (지금)' : (anchor < t ? `${fmt(anchor)} · 지난 시각` : `${fmt(anchor)} · ${dur(anchor - t)} 후`);
+  $('#depLive').classList.toggle('primary', anchor == null);
+  // 실시간일 때 '이 시각 전에'는 이미 지난 시각이라 쓸 수 없음
+  const mode = (anchor == null && depMode2 === 'before') ? 'at' : depMode2;
+  document.querySelectorAll('.seg3 [data-mode]').forEach(b => {
+    b.classList.toggle('on', b.dataset.mode === mode);
+    b.classList.toggle('off', anchor == null && b.dataset.mode === 'before');
+  });
+
+  // 기준 시각이 앞으로 남았으면 '지금'보다 이른 출발은 제외
+  const span = (mode === 'before' && ref > t) ? Math.min(CYCLE - 1, Math.floor(ref - t)) : CYCLE - 1;
+  const chosen = pickDep(ref, mode, span), dep = chosen.dep;
+  const gap = Math.round(dep - ref), left = Math.round(dep - t);
+  let res;
+  if (chosen.unk >= 2){
+    const miss = DEF.filter(c => !sig(c, dep + 300).known).map(c => c.id);
+    res = `<b>아직 추천할 수 없어요</b><br>측정이 필요한 곳: ${miss.join(', ') || '없음'}<br>「지금」 탭에서 켜짐 → 꺼짐을 눌러 주세요.`;
+  } else {
+    const when = left > 0 ? `${dur(left)} 후` : left === 0 ? '지금 바로!' : '지난 시각';
+    const rel = mode === 'at' || gap === 0 ? '' : ` · 원한 시각보다 ${dur(Math.abs(gap))} ${gap > 0 ? '늦게' : '일찍'}`;
+    res = `<b>${fmt(dep)}에 나가세요</b> <span>(${when}${rel})</span><br>${chosen.aId}와 ${chosen.bId}에서 건너면 신호 대기 <strong>${chosen.unk ? '알 수 없음' : dur(chosen.wait)}</strong> · 학교 ${fmt(chosen.end)}${chosen.unk ? ' 이후' : ''}`;
+  }
+  setHTML($('#pickRes'), res);
+
+  const rd = recA1Dep(t), rw = rd - t;
+  $('#recA1t').textContent = rd == null ? 'A1 미측정' : `${fmt(rd)} (${rw === 0 ? '지금' : dur(rw)+' 후'})`;
+
+  const routes = allRoutes(dep);
+  const best = routes[0];
+  const p = routeSel === 'auto' ? best : (routes.find(r => r.aId + '|' + r.bId === routeSel) || best);
+
+  setHTML($('#summary'), `
+    <div class="sbox"><div class="k">총 걷기</div><div class="v num">${dur(p.walk)}</div></div>
+    <div class="sbox"><div class="k">신호 대기</div><div class="v num">${dur(p.wait)}${p.unk ? '<small> +?</small>' : ''}</div></div>
+    <div class="sbox main"><div class="k">학교 도착</div><div class="v num">${fmt(p.end)}</div></div>`);
+
+  // 건널 곳 고르기: 버튼 자리는 고정하고 내용만 갱신
+  $('[data-route=auto]').classList.toggle('on', routeSel === 'auto');
+  for (const r of routes){
+    const k = r.aId + '|' + r.bId, btn = routeBtns[k];
+    btn.classList.toggle('on', routeSel === 'auto' ? r === best : routeSel === k);
+    btn.classList.toggle('best', r === best);
+    btn._w.textContent = `대기 ${r.unk ? '?' : dur(r.wait)}`;
+    btn._e.textContent = `${fmt(r.end)} 도착`;
+  }
+
+  let h = `<div class="stop"><div class="dot home">집</div><div class="info"><div class="t1">출발</div><div class="t2">${HOME.name}</div></div><div class="rt"><div class="at num">${fmt(dep)}</div></div></div>`;
+  p.rows.forEach(r => {
+    h += `<div class="seg num">걷기 ${dur(r.w)}</div>`;
+    let dotc = '', badge, t1;
+    if (!r.use){
+      const st = ico(kindOf(r.s)) + (!r.s.known ? '미측정' : r.s.green ? `초록 ${r.s.remain}초` : `빨강 ${r.s.remain}초`);
+      badge = `<span class="badge u num">안 건넘 · 그때 ${st}</span>`; t1 = `${r.c.id} 지나감`;
+    } else {
+      t1 = `${r.c.id} 건너기`;
+      if (!r.s.known){ badge = `<span class="badge u">${ico('unk')}미측정 · 대기 모름</span>`; }
+      else if (r.s.green && r.wait){ dotc = 'r'; badge = `<span class="badge r num">${ico('go','blink')}초록 ${r.s.remain}초뿐 · 다음 초록까지 대기 ${r.wait}초</span>`; }
+      else if (r.s.green){ dotc = 'g'; badge = r.s.remain <= 5 ? `<span class="badge w num">${ico('go','blink')}초록 ${r.s.remain}초 남음 · 아슬아슬</span>` : `<span class="badge g num">${ico('go')}초록 · ${r.s.remain}초 남음</span>`; }
+      else { dotc = 'r'; badge = `<span class="badge r num">${ico('stop')}대기 ${r.wait}초</span>`; }
+    }
+    h += `<div class="stop${r.use ? '' : ' skip'}"><div class="dot ${dotc}">${r.c.id}</div><div class="info"><div class="t1">${t1}</div><div class="t2">${r.c.name}</div></div><div class="rt"><div class="at num">${fmt(r.arrive)}</div>${badge}</div></div>`;
+  });
+  h += `<div class="stop"><div class="dot home">학교</div><div class="info"><div class="t1">대구동중 도착</div><div class="t2">${p.aId}·${p.bId}에서 건넘</div></div><div class="rt"><div class="at num">${fmt(p.end)}</div></div></div>`;
+  setHTML($('#timeline'), h);
+}
+const routeBtns = {};
+for (const a of A_SET) for (const b of B_SET){
+  const btn = document.createElement('button');
+  btn.className = 'rc'; btn.dataset.route = a + '|' + b;
+  btn.innerHTML = `<b>${a} + ${b}</b><span class="num"></span><span class="num"></span><i>추천</i>`;
+  [btn._w, btn._e] = btn.querySelectorAll('span');
+  routeBtns[btn.dataset.route] = btn; $('#rgrid').appendChild(btn);
+}
+document.querySelector('.routes').addEventListener('click', e => {
+  const b = e.target.closest('[data-route]'); if (!b) return;
+  routeSel = b.dataset.route; S.route = routeSel; save(); tick();
+});
+function parseTime(v){
+  const m = /^(\d{1,2}):(\d{2})(?::(\d{2}))?$/.exec(v || '');
+  if (!m) return null;
+  return (+m[1])*3600 + (+m[2])*60 + (+(m[3]||0));
+}
+$('#depInput').addEventListener('change', e => {
+  const v = parseTime(e.target.value);
+  if (v != null){ anchor = v; e.target.blur(); tick(); }
+});
+$('#depNow').onclick = () => { $('#depInput').blur(); anchor = nowSod(); toast(`기준 시각을 ${fmt(anchor)}로 맞췄어요`); tick(); };
+$('#depLive').onclick = () => { anchor = null; tick(); };
+document.querySelectorAll('[data-shift]').forEach(b => b.onclick = () => {
+  $('#depInput').blur();
+  const base = anchor == null ? nowSod() : anchor;
+  anchor = mod(base + (+b.dataset.shift), 86400); tick();
+});
+document.querySelectorAll('.seg3 [data-mode]').forEach(b => b.onclick = () => {
+  if (b.dataset.mode === 'before' && anchor == null){ toast('먼저 원하는 시각을 정해 주세요'); return; }
+  depMode2 = b.dataset.mode; tick();
+});
+$('#recA1').onclick = () => { const d = recA1Dep(nowSod()); if (d == null){ toast('A1을 먼저 측정해 주세요'); return; } anchor = d; depMode2 = 'at';
+  const viaA1 = allRoutes(d).find(r => r.aId === 'A1'); routeSel = 'A1|' + viaA1.bId; S.route = routeSel; save(); toast(`${fmt(d)} 출발로 설정했어요`); tick(); };
+
+/* 걷는 시간 시트 */
+function openSheet(vals){
+  $('#walkRows').innerHTML = WALK_LABEL.map((l, i) => `
+    <div class="wr"><span>${l}</span><input type="number" inputmode="numeric" min="0" max="3600" value="${vals[i]}" data-i="${i}"><em>초</em></div>`).join('');
+  $('#sheet').classList.remove('hidden');
+}
+$('#editWalk').onclick = () => openSheet(S.walk);
+$('#walkCancel').onclick = () => $('#sheet').classList.add('hidden');
+$('#sheet').addEventListener('click', e => { if (e.target.id === 'sheet') $('#sheet').classList.add('hidden'); });
+$('#walkDefault').onclick = () => openSheet(WALK_DEF);
+$('#walkSave').onclick = () => {
+  const v = [...document.querySelectorAll('#walkRows input')].map(x => Math.max(0, Math.round(+x.value || 0)));
+  S.walk = v; save(); $('#sheet').classList.add('hidden'); toast('걷는 시간을 저장했어요'); tick();
+};
+
+/* ========== 지도 탭 (등굣길 전용 고정 지도) ========== */
+/* 실제 지도 대신 집·횡단보도 좌표로 그린 단순한 지도. 확대·이동 없이 한 화면에 고정. */
+const NS = 'http://www.w3.org/2000/svg';
+const LAT0 = 35.8548, LNG0 = 128.6190, KX = 111320*Math.cos(LAT0*Math.PI/180), KY = 110574;
+const toXY = ll => [(ll[1] - LNG0)*KX, -(ll[0] - LAT0)*KY];             // 위도·경도 → 미터
+const toLL = xy => [LAT0 - xy[1]/KY, LNG0 + xy[0]/KX];                   // 미터 → 위도·경도
+const distM = (a, b) => { const p = toXY(a), q = toXY(b); return Math.hypot(p[0]-q[0], p[1]-q[1]); };
+let labels = [], mkScale = 1, svg = null, mapReady = false, mkG = {}, routeEl = null, meG = null, rawEl = null, selected = 'A1',
+    watchId = null, lastPos = null, rawPos = null, rawAcc = 0, editMode = false, pickMode = false, listOpen = false;
+const fixes = [];
+const OFF_TTL = 30*60*1000;
+
+function posOf(id){
+  const p = S.pos && S.pos[id];
+  if (p) return p;
+  const c = id === 'HOME' ? HOME : byId[id];
+  return [c.lat, c.lng];
+}
+function setPos(id, ll){ S.pos = S.pos || {}; S.pos[id] = [+ll[0].toFixed(7), +ll[1].toFixed(7)]; save(); }
+function el(tag, attrs, parent){ const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); if (parent) parent.appendChild(e); return e; }
+
+/* 지도 도형: OpenStreetMap(© OpenStreetMap contributors, ODbL) 좌표를 미터 단위로 옮긴 것 */
+const GEO0 = [35.8548, 128.6192];
+const MAPD = {"r1":"M-923 2L-868 6L-792 16L-642 30L-311 53L-188 65L90 87L155 94L368 110L537 125M-425 -33L-432 45M-305 -26L-311 53M538 113L367 94L156 75L-595 19L-732 6L-864 -9L-937 -13","r2":"M-459 -546L-466 -463L-473 -396L-480 -288L-557 677L-570 868L-604 1274L-616 1430L-627 1563M298 -496L294 -346L295 -312L297 -286L303 -255L303 -236L301 -218L282 -156L281 -121L289 -80L294 -64L302 -47L332 -11L358 31L364 53L368 110M368 110L396 236L403 293L399 348L391 411L366 565L361 613L362 640L411 752L436 797L455 838M538 113L527 216L509 493L466 1030L409 1898L386 2162L374 2374L347 2718L350 2731L364 2758M-217 414L-223 421L-224 433L-226 596L-226 835L-219 851M-219 851L-215 836L-215 821L-217 664L-214 422L-217 414M-217 414L-195 187L-178 -68L-172 -138L-149 -446L-140 -551L-142 -594","r3":"M-480 -288L-283 -274L-162 -268M155 94L184 -239L203 -478M-162 -268L184 -239M-529 335L-212 361M155 94L155 159L138 387L125 506L112 738L107 807L95 923M-212 361L66 383L138 387M138 387L214 392L317 401L391 411","r4":"M-403 -282L-409 -218M-485 -224L-290 -207L-168 -198M-490 -160L-414 -157L-294 -146L-172 -138M-494 -100L-300 -88L-247 -83L-244 -76M-499 -37L-305 -26L-181 -16M-283 -274L-290 -207M-239 -143L-248 -21M297 -448L368 -422L402 -417L435 -415L485 -419L552 -421M-46 76L-19 -255M-149 -446L-6 -437L129 -426L198 -423M-6 -437L3 -522M-215 475L125 506M-214 434L-80 447L129 463M207 467L214 392M90 87L85 153M-56 198L-51 143M146 272L-201 244M-206 299L143 327M151 214L-195 187M-192 132L155 159M-192 132L-318 120L-437 112L-510 103M-195 187L-515 161M-201 244L-520 218M-206 299L-451 279L-524 275M-432 45L-437 112M-224 433L-376 421L-460 413L-535 410M-311 53L-318 120M-628 -259L-594 -249L-556 -242L-517 -242L-483 -248M-634 -97L-602 -85L-557 -77L-526 -68L-497 -66M129 -426L115 -244M-376 421L-381 496M425 -416L432 -273M495 -419L504 -276M349 16L424 -29L465 -23L547 -17M465 -23L456 119M460 50L538 54M349 -262L371 -270L488 -275L586 -288M294 -346L322 -319L349 -262L387 -187L401 -152L563 -146M-587 -401L-473 -396M435 -415L435 -484M-19 -255L-6 -437M-244 -76L-178 -68M-420 -95L-425 -33M-414 -157L-420 -95M-409 -218L-414 -157M-300 -88L-305 -26M-294 -146L-300 -88M-290 -207L-294 -146M-336 350L-339 424M-330 289L-336 350M-326 233L-330 289M-321 177L-326 233M-318 120L-321 177M-455 340L-460 413M-451 279L-455 340M-446 224L-451 279M-441 167L-446 224M-437 112L-441 167M203 -478L297 -448M479 -148L465 -23M488 -275L496 -149M232 165L238 100M-51 143L-46 76M85 153L80 209M66 383L60 458M71 322L66 383M75 267L71 322M80 209L75 267M-61 256L-56 198M-65 310L-61 256M-70 372L-65 310M-88 531L-80 447L-70 372M155 159L383 176M129 463L207 467L380 483L509 493M303 -237L285 -238L235 -235L184 -239M344 174L341 203L336 228L335 255L334 273L326 296L323 310L319 347L317 401M302 -47L294 -43L288 -43L279 -46L248 -70L235 -77L214 -77L182 -68L169 -67M-151 -422L-265 -430L-258 -536M404 -18L408 -80L402 -104L401 -152M-181 -16L-39 -7M232 165L225 220L151 214M399 262L524 269M456 119L446 265M467 120L479 182L481 187L489 193L528 205M450 212L477 215L493 194M474 216L476 223M320 339L399 348","bld":"M321 -254L317 -249L318 -242L316 -242L317 -230L316 -229L317 -219L317 -214L321 -196L311 -195L312 -187L304 -184L306 -174L300 -172L301 -166L297 -165L299 -150L294 -148L301 -110L308 -79L324 -82L320 -104L328 -114L327 -119L333 -120L322 -177L324 -178L327 -165L357 -172L356 -178L358 -178L361 -167L373 -170L368 -201L360 -200L358 -221L352 -221L352 -231L349 -231L348 -244L343 -244L342 -252L338 -256L337 -266L332 -269L323 -269L320 -265ZM384 -326L379 -318L377 -315L375 -317L372 -313L360 -320L364 -326L338 -342L334 -335L319 -344L323 -351L326 -356L339 -349L345 -352L367 -338L375 -351L388 -342L379 -329ZM-366 -341L-365 -385L-444 -386L-444 -411L-333 -410L-333 -387L-341 -387L-341 -341ZM-317 39L-318 55L-278 58L-272 58L-271 42ZM-512 416L-513 434L-503 435L-502 416ZM-511 484L-520 484L-518 452L-509 453ZM-524 407L-510 408L-509 399L-513 399L-512 385L-522 384ZM-505 381L-520 380L-519 364L-504 364ZM-491 355L-514 354L-513 346L-491 347ZM-499 335L-498 321L-515 320L-516 334ZM-495 316L-494 305L-514 303L-515 314ZM400 -249L400 -235L405 -235L404 -249ZM508 -285L537 -287L536 -302L561 -304L560 -312L564 -312L566 -330L562 -355L534 -353L535 -327L507 -326L508 -308L507 -308ZM-508 453L-508 465L-495 465L-494 453ZM-482 457L-493 457L-493 464L-482 464ZM-492 469L-481 470L-481 478L-492 477ZM495 -109L495 -81L523 -88L530 -87L533 -108ZM437 -108L438 -96L453 -98L452 -110ZM456 -414L460 -367L493 -370L489 -417ZM487 -453L488 -433L494 -433L495 -429L511 -429L510 -433L510 -438L508 -442L506 -445L504 -447L502 -448L501 -449L499 -450L498 -451L494 -452L491 -453L490 -453L488 -453ZM513 -443L513 -430L527 -430ZM504 -378L505 -358L526 -359L525 -379ZM498 -402L499 -382L525 -382L524 -403ZM495 -273L492 -270L493 -261L505 -262L505 -265L507 -265L506 -274ZM496 -418L496 -407L523 -407L523 -418ZM381 -77L377 -53L380 -50L382 -50L380 -43L374 -51L371 -48L376 -40L376 -36L367 -34L368 -32L365 -31L366 -20L372 -21L372 -19L380 -22L380 -23L386 -25L385 -27L386 -27L387 -28L387 -28L388 -28L389 -29L390 -29L390 -30L391 -30L391 -31L392 -32L392 -33L392 -34L392 -34L392 -36L395 -36L400 -65L392 -67L392 -73L388 -74L388 -75ZM380 -123L385 -98L392 -100L387 -125ZM369 -166L370 -163L363 -160L367 -150L366 -150L369 -142L371 -142L375 -132L378 -134L378 -132L387 -136L386 -138L390 -139L378 -170ZM136 -121L138 -122L134 -127L132 -126L126 -134L126 -138L128 -138L128 -144L127 -144L128 -158L130 -157L130 -164L128 -164L128 -169L117 -170L116 -156L113 -156L112 -149L115 -149L114 -137L125 -136L111 -123L112 -136L99 -137L99 -140L93 -140L93 -137L78 -138L78 -125L82 -124L82 -123L87 -123L87 -124L101 -123L101 -122L106 -121L106 -123L107 -123L115 -113L114 -112L118 -106L119 -108L121 -105L138 -118ZM126 30L128 29L123 23L122 24L116 17L116 13L117 13L118 7L117 7L118 -7L119 -7L120 -13L118 -13L118 -18L106 -19L105 -5L103 -5L102 2L105 2L104 14L114 15L100 28L101 15L88 14L88 11L83 11L83 14L68 13L67 26L72 26L72 28L77 28L77 27L91 28L91 29L95 29L95 28L97 28L105 38L104 39L108 44L109 43L111 46L128 33ZM10 -142L5 -138L4 -139L0 -136L0 -135L-4 -132L8 -115L13 -118L14 -117L18 -120L17 -122L22 -125L26 -125L26 -124L31 -123L31 -124L45 -124L45 -122L50 -122L50 -123L57 -123L58 -136L43 -137L43 -140L37 -141L37 -138L22 -139L22 -126L10 -142L20 -141L20 -145L21 -145L21 -150L20 -150L20 -163L21 -163L22 -168L20 -168L21 -173L11 -173L10 -169L9 -169L9 -162L10 -162L10 -160L6 -160L6 -154L10 -154L10 -152L8 -152L8 -146L10 -146ZM4 -66L0 -62L-1 -64L-6 -60L-5 -59L-9 -56L3 -39L8 -43L9 -41L13 -44L12 -46L17 -50L21 -49L21 -48L26 -48L26 -49L40 -48L40 -47L44 -46L45 -48L52 -47L53 -61L38 -62L38 -64L32 -65L32 -62L17 -63L16 -50L5 -66L14 -66L15 -70L16 -70L16 -74L15 -74L15 -87L16 -87L16 -92L15 -92L16 -97L6 -98L5 -93L4 -93L4 -86L5 -86L5 -84L0 -84L0 -79L5 -78L5 -76L3 -76L3 -70L5 -70ZM116 -207L100 -208L100 -211L95 -212L94 -209L80 -210L79 -196L84 -196L84 -195L89 -194L89 -196L103 -195L103 -193L107 -193L107 -194L115 -194ZM62 -212L47 -213L47 -216L41 -216L41 -213L27 -214L26 -201L31 -200L31 -199L35 -199L35 -200L49 -199L49 -198L54 -198L54 -199L62 -198ZM129 -44L131 -45L126 -50L125 -49L119 -57L119 -61L120 -61L121 -67L120 -67L121 -80L122 -80L123 -87L121 -87L121 -92L109 -93L108 -78L106 -79L105 -72L108 -72L107 -60L118 -59L104 -46L104 -59L91 -60L92 -63L86 -63L86 -60L71 -61L70 -48L75 -47L75 -46L80 -46L80 -47L94 -46L94 -45L98 -44L98 -46L100 -46L108 -36L107 -35L111 -29L112 -30L114 -28L131 -41ZM-498 -320L-545 -324L-544 -334L-508 -331L-506 -362L-494 -361ZM-505 -412L-567 -416L-566 -427L-505 -423ZM338 -375L345 -385L352 -380L362 -394L358 -397L360 -400L351 -406L346 -399L331 -409L322 -396L331 -390L326 -383ZM375 -351L370 -379L378 -380L376 -392L389 -394L396 -355ZM389 -298L416 -298L416 -305L410 -305L410 -329L406 -329L406 -342L393 -342L393 -326L398 -326L399 -306L389 -306ZM423 -438L400 -440L403 -463L426 -461ZM275 -349L215 -353L218 -392L229 -391L227 -364L276 -360ZM234 -153L261 -151L262 -161L235 -163ZM187 -163L214 -161L215 -171L188 -173ZM225 -202L223 -175L233 -174L235 -201ZM217 -154L215 -127L225 -126L227 -153ZM188 8L186 46L196 46L199 9ZM324 40L286 39L286 50L324 50ZM199 66L283 72L283 60L199 54ZM200 -17L284 -12L285 -23L201 -29ZM400 85L445 89L446 78L401 74ZM425 20L452 22L453 11L426 9ZM401 52L403 25L392 25L390 52ZM-26 48L60 55L61 44L-25 38ZM-101 -34L-121 -58L-110 -67L-102 -59L-92 -67L-85 -58L-97 -48L-91 -42ZM-100 -79L-119 -104L-108 -113L-101 -104L-91 -112L-83 -103L-95 -94L-90 -87ZM-97 -128L-117 -152L-106 -161L-99 -153L-88 -161L-81 -152L-93 -142L-88 -136ZM-96 -176L-116 -200L-105 -210L-98 -201L-87 -209L-80 -200L-92 -191L-87 -184ZM-64 -210L-36 -210L-35 -221L-64 -221ZM-144 -216L-115 -216L-115 -227L-143 -227ZM-89 -308L-119 -310L-118 -321L-88 -319ZM-80 -389L-110 -391L-109 -401L-79 -400ZM-42 -388L-72 -389L-72 -400L-42 -398ZM-51 -306L-81 -308L-80 -319L-50 -317ZM49 -378L19 -380L20 -391L50 -389ZM87 -376L57 -378L58 -388L88 -387ZM44 -302L14 -304L15 -315L45 -313ZM81 -300L51 -302L51 -312L81 -311ZM162 -458L137 -459L138 -487L164 -486ZM133 -458L107 -460L109 -487L134 -486ZM-258 -454L-176 -449L-175 -461L-257 -466ZM-381 -476L-428 -479L-429 -464L-382 -461ZM294 216L326 219L327 209L295 206ZM242 209L262 233L286 213L279 206L264 219L250 202ZM169 284L190 308L213 288L206 280L191 294L177 277ZM248 278L269 301L292 281L285 274L270 287L256 271ZM169 332L197 366L220 347L214 340L199 352L177 326ZM242 346L262 370L284 352L278 345L264 356L250 340ZM-319 68L-320 85L-344 83L-345 87L-361 86L-359 65ZM-273 101L-270 75L-290 73L-294 116L-287 116L-285 100ZM-364 87L-398 83L-396 71L-363 74ZM-404 85L-402 62L-423 60L-424 84ZM-439 59L-462 58L-464 82L-441 84Z","sch":"M407 -156L486 -154L492 -159L485 -265L480 -269L373 -266L360 -262L356 -257L402 -160ZM-237 -278L-175 -274L-164 -418L-227 -421ZM390 -224L378 -224L378 -228L373 -227L373 -239L370 -238L369 -260L389 -261L390 -235L478 -237L479 -226L396 -224L399 -217L410 -217L412 -174L400 -174L399 -200L395 -199L385 -222L390 -222ZM393 -249L468 -251L467 -262L459 -262L459 -266L400 -264L400 -260L393 -260Z","dg":"M-324 -283L-242 -279L-232 -421L-246 -425L-329 -425Z","home":"M149 376L311 390L322 280L329 254L330 225L337 202L338 180L233 173L226 235L222 268L156 262L150 339Z"};
+const MKY = 111320, MKX = MKY*Math.cos(GEO0[0]*Math.PI/180);
+const ORDER = ['HOME','A1','A2','A3','B1','B2','DG'];
+const toMap = ll => [(ll[1]-GEO0[1])*MKX, (GEO0[0]-ll[0])*MKY];
+const fromMap = q => [GEO0[0] - q[1]/MKY, GEO0[1] + q[0]/MKX];
+// 횡단보도를 실제 도로 위에 맞춤 (A = 명덕로, B = 들안로)
+const segs = d => d.split('M').filter(Boolean).map(w => w.split('L').map(p => p.split(' ').map(Number)));
+const MAJOR = { A:segs(MAPD.r1), B:segs(MAPD.r2) };
+function cross(id){
+  const p = toMap(posOf(id)), ways = MAJOR[id[0]];
+  if (!ways) return { c:p, n:[.71,.71], len:24 };   // 학교 앞 대각선
+  const hits = [];
+  for (const w of ways){
+    let best = null;
+    for (let i = 0; i < w.length - 1; i++){
+      const a = w[i], b = w[i+1], dx = b[0]-a[0], dy = b[1]-a[1], L2 = dx*dx + dy*dy || 1;
+      const t = Math.max(0, Math.min(1, ((p[0]-a[0])*dx + (p[1]-a[1])*dy)/L2));
+      const q = [a[0]+dx*t, a[1]+dy*t], d = Math.hypot(p[0]-q[0], p[1]-q[1]);
+      if (!best || d < best.d) best = { q, d, u:[dx/Math.sqrt(L2), dy/Math.sqrt(L2)] };
+    }
+    if (best && best.d < 60) hits.push(best);
+  }
+  if (!hits.length) return { c:p, n:[0,1], len:24 };
+  hits.sort((a,b) => a.d - b.d);
+  const h = hits[0], n = [-h.u[1], h.u[0]];
+  const off = hits.map(x => (x.q[0]-h.q[0])*n[0] + (x.q[1]-h.q[1])*n[1]).filter(v => Math.abs(v) < 35);
+  const lo = Math.min(...off), hi = Math.max(...off), mid = (lo+hi)/2;
+  return { c:[h.q[0]+n[0]*mid, h.q[1]+n[1]*mid], n, len: hi-lo + (id[0] === 'A' ? 24 : 20) };
+}
+
+function initMap(){
+  if (mapReady) return; mapReady = true;
+  svg = el('svg', { id:'svgmap', preserveAspectRatio:'xMidYMid meet' });
+  $('#map').appendChild(svg);
+  el('rect', { x:-3000, y:-3000, width:6000, height:6000, fill:'#f2f3f5' }, svg);
+  el('path', { d:MAPD.sch, fill:'#e3ecf7' }, svg);
+  el('path', { d:MAPD.dg, fill:'#cfe0fb', stroke:'#8fb3ee', 'stroke-width':1.5 }, svg);
+  if (MAPD.home) el('path', { d:MAPD.home, fill:'#e8e4f3' }, svg);
+  el('path', { d:MAPD.bld, fill:'#dfe2e7' }, svg);
+  const road = (d, w, color) => el('path', { d, fill:'none', stroke:color, 'stroke-width':w, 'stroke-linecap':'round', 'stroke-linejoin':'round' }, svg);
+  road(MAPD.r4, 8, '#d5d9df'); road(MAPD.r4, 5.5, '#fff');
+  road(MAPD.r3, 13, '#cfd4db'); road(MAPD.r2, 19, '#c8ced7'); road(MAPD.r1, 25, '#c8ced7');
+  road(MAPD.r3, 10, '#fff'); road(MAPD.r2, 16, '#fff'); road(MAPD.r1, 22, '#fff');
+  // 걷는 길 · 횡단보도
+  routeEl = el('polyline', { fill:'none', stroke:'#4f46e5', 'stroke-linecap':'round', 'stroke-linejoin':'round', opacity:.75 }, svg);
+  const zebra = {};
+  ORDER.slice(1).forEach(id => zebra[id] = el('line', { stroke:'#64748b', 'stroke-width':13, 'stroke-dasharray':'2.6 2.6' }, svg));
+  // 이름 글씨
+  labels = [['대구동중학교', ...toMap([35.85780,128.61590]), '#1e40af', 0], ['명덕로', ...toMap([35.85392,128.62190]), '#64748b', 5], ['들안로', ...toMap([35.85650,128.61735]), '#64748b', -85]]
+    .map(([text, x, y, color, rot]) => { const t = el('text', { 'text-anchor':'middle', 'font-weight':800, fill:color, stroke:'#fff', 'stroke-width':3, 'paint-order':'stroke' }, svg); t.textContent = text; return { t, x, y, rot }; });
+  // 내 위치
+  rawEl = el('circle', { r:4, fill:'#94a3b8', display:'none' }, svg);
+  meG = el('g', { display:'none' }, svg);
+  el('circle', { class:'acc', r:10, fill:'#3b82f6', 'fill-opacity':.16, stroke:'#2563eb', 'stroke-width':1 }, meG);
+  el('circle', { class:'dot2', r:8, fill:'#2563eb', stroke:'#fff', 'stroke-width':3 }, meG);
+  // 표시(횡단보도 점 + 이름표)
+  ORDER.forEach(id => {
+    const g = el('g', { class:'smk ' + (id === 'HOME' ? 'home' : ''), 'data-id':id }, svg);
+    let line = null, node = null;
+    if (id !== 'HOME'){
+      line = el('line', { stroke:'#64748b' }, g);
+      node = el('circle', { class:'node' }, g);
+    }
+    const lg = el('g', {}, g);
+    el('rect', id === 'HOME' ? { x:-22, y:-13, width:44, height:26, rx:13 } : { x:-38, y:-13, width:76, height:26, rx:13 }, lg);
+    const ic = id === 'HOME' ? null : el('use', { href:'#ped-unk', x:-34, y:-10, width:20, height:20, color:'#94a3b8' }, lg);
+    const t = el('text', { x: id === 'HOME' ? 0 : 9, y:4.5, 'text-anchor':'middle' }, lg); t.textContent = id === 'HOME' ? '집' : id;
+    mkG[id] = { g, t, lg, ic, line, node, zebra: zebra[id] };
+  });
+  svg.addEventListener('click', e => {
+    const g = e.target.closest('.smk');
+    if (g && g.dataset.id !== 'HOME' && !pickMode){ selectCross(g.dataset.id); return; }
+    if (pickMode){
+      pickMode = false; updateModeBar();
+      if (!rawPos){ toast('아직 GPS 위치를 못 받았어요'); return; }
+      setGeoOffset(fromMap(svgPt(e)), '지도에서 직접 찍은 위치');
+    }
+  });
+  buildMapCard(); buildList(); updateModeBar();
+  new ResizeObserver(layoutMap).observe($('#map'));
+  new ResizeObserver(layoutMap).observe($('#mapCard'));
+  new ResizeObserver(layoutMap).observe($('#mapList'));
+}
+function svgPt(e){ const p = svg.createSVGPoint(); p.x = e.clientX; p.y = e.clientY; const q = p.matrixTransform(svg.getScreenCTM().inverse()); return [q.x, q.y]; }
+// 아래 카드에 가리지 않도록 카드 위 공간에 모든 지점을 맞춤
+function layoutMap(){
+  if (!svg) return;
+  const box = $('#map').getBoundingClientRect();
+  const card = (listOpen ? $('#mapList') : $('#mapCard')).getBoundingClientRect();
+  const W = box.width, Hh = box.height; if (!W || !Hh) return;
+  const pts = ORDER.map(id => toMap(posOf(id))), xs = pts.map(p => p[0]), ys = pts.map(p => p[1]);
+  const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+  const L = 54, R = 56, top = 76, avail = Math.max(120, card.top - box.top - 40 - top);
+  const scale = Math.min((W - L - R) / (x1 - x0), avail / (y1 - y0));
+  const vx = (x0+x1)/2 - (L + (W-L-R)/2)/scale, vy = (y0+y1)/2 - (top + avail/2)/scale;
+  svg.setAttribute('viewBox', `${vx} ${vy} ${W/scale} ${Hh/scale}`);
+  mkScale = 1/scale; drawPositions(); applyPos();
+}
+// 이름표가 점에서 떨어지는 방향(화면 px)
+const LABEL = { HOME:[0,0], A1:[14,34], A2:[0,36], A3:[-50,4], B1:[48,-6], B2:[-50,0], DG:[50,6] };
+function drawPositions(){
+  if (!mapReady) return;
+  const k = mkScale, at = {};
+  ORDER.forEach(id => {
+    const m = mkG[id];
+    let c = toMap(posOf(id));
+    if (id !== 'HOME'){
+      const x = cross(id); c = x.c;
+      const set = (e, o) => { for (const a in o) e.setAttribute(a, o[a]); };
+      set(m.zebra, { x1:c[0]-x.n[0]*x.len/2, y1:c[1]-x.n[1]*x.len/2, x2:c[0]+x.n[0]*x.len/2, y2:c[1]+x.n[1]*x.len/2 });
+      set(m.line, { x1:c[0], y1:c[1], x2:c[0]+LABEL[id][0]*k, y2:c[1]+LABEL[id][1]*k, 'stroke-width':1.3*k });
+      set(m.node, { cx:c[0], cy:c[1], r:5.5*k, 'stroke-width':2.8*k });
+    }
+    at[id] = c;
+    m.lg.setAttribute('transform', `translate(${c[0]+LABEL[id][0]*k},${c[1]+LABEL[id][1]*k}) scale(${k})`);
+  });
+  const school = toMap([35.85762,128.61600]);
+  routeEl.setAttribute('points', [...ORDER.map(id => at[id]), school].map(p => p.join(',')).join(' '));
+  routeEl.setAttribute('stroke-width', 3.5*k); routeEl.setAttribute('stroke-dasharray', `${k} ${7*k}`);
+  labels.forEach(l => { l.t.setAttribute('transform', `translate(${l.x},${l.y}) rotate(${l.rot}) scale(${k})`); l.t.setAttribute('font-size', 12); });
+}
+function selectCross(id){ selected = id; buildMapCard(); tick(); }
+
+/* 하단 카드 */
+let mcRefs = {};
+function buildMapCard(){
+  const c = byId[selected];
+  const mc = $('#mapCard');
+  mc.innerHTML = `
+    <div class="head">
+      <div style="min-width:0">
+        <div class="code">${c.id} <span class="nm" style="display:inline">${c.name}</span></div>
+        <div class="meta num" data-r="meta"></div>
+        <div class="sub num" data-r="dist"></div>
+      </div>
+      <div class="cr">
+        <div class="st" data-r="st"></div>
+        <div><span data-r="ic"></span><span class="big num" data-r="big"></span></div>
+        <div class="sub num" data-r="sub"></div>
+      </div>
+    </div>
+    <div class="btns">
+      <button class="btn on" aria-label="초록 켜짐" data-act="on" data-id="${c.id}">${ico('go','btnic')}</button>
+      <button class="btn off" aria-label="초록 꺼짐" data-act="off" data-id="${c.id}">${ico('stop','btnic')}</button>
+    </div>
+    <div class="btns mt8">
+      <button class="btn sm" data-geo="here" data-id="${c.id}">나 지금 ${c.id}에 서 있어요</button>
+      ${editMode ? `<button class="btn sm" data-geo="move" data-id="${c.id}">${c.id}를 내 위치로</button>` : ''}
+    </div>`;
+  mcRefs = { el: mc };
+  mc.querySelectorAll('[data-r]').forEach(x => mcRefs[x.dataset.r] = x);
+}
+$('#mapCard').addEventListener('click', e => {
+  const b = e.target.closest('[data-act]'); if (b){ act(b.dataset.act, b.dataset.id); return; }
+  const g = e.target.closest('[data-geo]'); if (!g) return;
+  const id = g.dataset.id;
+  if (g.dataset.geo === 'here'){
+    if (!rawPos){ toast('아직 GPS 위치를 못 받았어요'); return; }
+    setGeoOffset(posOf(id), `${id}에 서 있음`);
+  } else if (g.dataset.geo === 'move'){
+    if (!lastPos){ toast('아직 내 위치를 못 받았어요'); return; }
+    setPos(id, lastPos); drawPositions(); applyPos(); toast(`${id} 실제 위치를 지금 내 위치로 저장했어요`); tick();
+  }
+});
+
+/* 목록 */
+function buildList(){
+  $('#mapList').innerHTML = `<div class="lhead"><b>횡단보도 목록</b><button id="listClose" class="btn sm">닫기</button></div>` +
+    DEF.map(c => `<div class="li" data-li="${c.id}"><span class="dot" data-r="dot">${c.id}</span>
+      <div class="info"><div class="t1">${c.name}</div><div class="t2 num" data-r="t2"></div></div>
+      <div class="rt"><div class="at num" data-r="at"></div><div class="t2 num" data-r="dist"></div></div></div>`).join('');
+  $('#listClose').onclick = () => toggleList(false);
+}
+$('#mapList').addEventListener('click', e => { const li = e.target.closest('[data-li]'); if (li){ toggleList(false); selectCross(li.dataset.li); } });
+function toggleList(v){ listOpen = v; $('#mapList').classList.toggle('hidden', !v); $('#mapCard').classList.toggle('hidden', v); $('#btnList').classList.toggle('on', v); layoutMap(); tick(); }
+
+/* 모드 표시줄(편집·보정) */
+function geoOff(){ const o = S.geoOff; if (!o) return null; if (Date.now() - o.at > OFF_TTL){ delete S.geoOff; save(); return null; } return o; }
+function updateModeBar(){
+  const bar = $('#modeBar'), o = geoOff();
+  let h = '';
+  if (pickMode) h += `<div class="mb pick">지도에서 <b>실제 내 위치</b>를 눌러 주세요 <button data-mb="pickcancel">취소</button></div>`;
+  if (editMode) h += `<div class="mb edit">위치 편집 중 — 횡단보도에 서서 아래 [○○를 내 위치로]를 누르면 실제 위치가 저장돼요 <button data-mb="resetpos">원래 위치로</button> <button data-mb="editdone">완료</button></div>`;
+  if (o){
+    const m = Math.round(Math.hypot(o.dlat*KY, o.dlng*KX));
+    const left = Math.max(0, Math.ceil((OFF_TTL - (Date.now() - o.at))/60000));
+    h += `<div class="mb off">위치 보정 중 · ${m}m 이동 (${o.why}) · ${left}분 남음 <button data-mb="offclear">해제</button></div>`;
+  }
+  setHTML(bar, h); bar.classList.toggle('hidden', !h);
+  $('#btnEdit').classList.toggle('on', editMode);
+  $('#btnCal').classList.toggle('on', pickMode);
+}
+$('#modeBar').addEventListener('click', e => {
+  const b = e.target.closest('[data-mb]'); if (!b) return;
+  const k = b.dataset.mb;
+  if (k === 'pickcancel'){ pickMode = false; }
+  else if (k === 'editdone'){ setEdit(false); return; }
+  else if (k === 'resetpos'){
+    if (!confirm('옮긴 횡단보도·집 위치를 모두 원래대로 돌릴까요?')) return;
+    delete S.pos; save(); drawPositions(); applyPos(); toast('위치를 원래대로 돌렸어요');
+  }
+  else if (k === 'offclear'){ delete S.geoOff; save(); applyPos(); toast('위치 보정을 해제했어요'); }
+  updateModeBar();
+});
+function setEdit(v){
+  editMode = v; svg && svg.classList.toggle('editing', v);
+  buildMapCard(); updateModeBar(); tick();
+  if (v) toast('횡단보도를 고르고 그 자리에서 [내 위치로]를 누르세요');
+}
+$('#btnEdit').onclick = () => { if (mapReady) setEdit(!editMode); };
+$('#btnCal').onclick = () => {
+  startGeo();
+  if (!rawPos){ toast('GPS 위치를 받은 뒤에 보정할 수 있어요'); return; }
+  pickMode = !pickMode; updateModeBar();
+};
+$('#btnList').onclick = () => toggleList(!listOpen);
+
+/* 실시간 갱신 */
+function distTo(id){ return lastPos ? Math.round(distM(lastPos, posOf(id))) : null; }
+function updateMap(t){
+  if (!mapReady) return;
+  for (const c of DEF){
+    const v = view(c, t), m = mkG[c.id];
+    m.g.setAttribute('class', 'smk ' + (v.cls === 'unk' ? 'unk' : v.cls) + (c.id === selected ? ' sel' : ''));
+    m.t.textContent = `${c.id} ${v.short}`;
+    const k = kindOf(v.s);
+    m.ic.setAttribute('href', '#ped-' + k); m.ic.setAttribute('color', k === 'go' ? '#22c55e' : k === 'stop' ? '#ff4d4d' : '#94a3b8');
+    m.ic.classList.toggle('blink', v.cls === 'warn' && v.s.green);
+  }
+  const c = byId[selected], v = view(c, t);
+  if (mcRefs.el && !listOpen){
+    mcRefs.el.className = 'mapcard ' + v.cls;
+    mcRefs.st.textContent = v.label; setHTML(mcRefs.ic, vico(v)); mcRefs.big.textContent = v.big; mcRefs.sub.textContent = v.sub;
+    mcRefs.meta.textContent = metaText(c, t);
+    const d = distTo(c.id);
+    mcRefs.dist.textContent = d != null ? `내 위치에서 약 ${d}m` : '';
+  }
+  if (listOpen){
+    let near = null, nd = Infinity;
+    DEF.forEach(x => { const d = distTo(x.id); if (d != null && d < nd){ nd = d; near = x.id; } });
+    document.querySelectorAll('#mapList [data-li]').forEach(li => {
+      const x = byId[li.dataset.li], vv = view(x, t), d = distTo(x.id);
+      li.className = 'li' + (x.id === near ? ' near' : '') + (x.id === selected ? ' sel' : '');
+      li.querySelector('[data-r=dot]').className = 'dot ' + (vv.cls === 'g' ? 'g' : vv.cls === 'r' ? 'r' : vv.cls === 'warn' ? 'w' : '');
+      setHTML(li.querySelector('[data-r=at]'), ico(kindOf(vv.s)) + vv.label + ' ' + (vv.big === '—' ? '' : vv.big));
+      li.querySelector('[data-r=t2]').textContent = vv.sub;
+      li.querySelector('[data-r=dist]').textContent = d != null ? (x.id === near ? '가장 가까움 · ' : '') + d + 'm' : '';
+    });
+  }
+  updateModeBar();
+}
+
+/* ===== 내 위치: 흔들림 줄이기 + 보정 ===== */
+$('#geoMsg').addEventListener('click', () => $('#geoMsg').classList.add('hidden'));
+function geoMsg(text){ const g = $('#geoMsg'); if (!text){ g.classList.add('hidden'); return; } g.textContent = text; g.classList.remove('hidden'); }
+function startGeo(){
+  if (watchId != null) return;
+  if (!('geolocation' in navigator)){ geoMsg('이 브라우저는 위치 기능을 지원하지 않아요.'); return; }
+  if (!window.isSecureContext) geoMsg('파일(file://)로 열면 브라우저가 위치 권한을 막을 수 있어요. https 주소(GitHub Pages 등)로 열면 내 위치가 보여요.');
+  watchId = navigator.geolocation.watchPosition(onPos, onGeoErr, { enableHighAccuracy:true, maximumAge:0, timeout:20000 });
+}
+function smooth(){
+  const now = Date.now();
+  while (fixes.length && now - fixes[0].t > 8000) fixes.shift();
+  const best = Math.min(...fixes.map(f => f.acc));
+  const use = fixes.filter(f => f.acc <= Math.max(best*2.5, 15));
+  let sw = 0, la = 0, ln = 0;
+  use.forEach(f => { const w = 1/(f.acc*f.acc); sw += w; la += w*f.lat; ln += w*f.lng; });
+  return { ll:[la/sw, ln/sw], acc: Math.max(3, best) };
+}
+function setGeoOffset(target, why){
+  S.geoOff = { dlat: target[0] - rawPos[0], dlng: target[1] - rawPos[1], lat0: rawPos[0], at: Date.now(), why };
+  save(); applyPos(); updateModeBar();
+  toast('내 위치를 보정했어요 (30분 동안 유지)');
+}
+function applyPos(){
+  if (!rawPos) return;
+  const o = geoOff();
+  lastPos = o ? [rawPos[0] + o.dlat, rawPos[1] + o.dlng] : rawPos;
+  if (!mapReady) return;
+  const p = toMap(lastPos), r = toMap(rawPos);
+  meG.setAttribute('display', ''); meG.setAttribute('transform', `translate(${p[0]},${p[1]})`);
+  rawEl.setAttribute('r', 4*mkScale); meG.querySelector('.dot2').setAttribute('r', 8*mkScale); meG.querySelector('.dot2').setAttribute('stroke-width', 3*mkScale);
+  meG.querySelector('.acc').setAttribute('r', Math.min(rawAcc, 120));
+  rawEl.setAttribute('display', o ? '' : 'none'); rawEl.setAttribute('cx', r[0]); rawEl.setAttribute('cy', r[1]);
+  const away = Math.min(...ORDER.map(id => distM(lastPos, posOf(id))));
+  if (away > 250) geoMsg(`지금 등굣길에서 떨어져 있어요 (가장 가까운 지점까지 약 ${Math.round(away)}m)`);
+  else if ($('#geoMsg').textContent.startsWith('지금 등굣길에서')) geoMsg(null);
+}
+function onPos(p){
+  while (fixes.length && Date.now() - fixes[0].t > 8000) fixes.shift();   // 오래된 값 먼저 버려야 위치가 멈추지 않음
+  if (p.coords.accuracy > 150 && fixes.length) return;
+  fixes.push({ lat:p.coords.latitude, lng:p.coords.longitude, acc:p.coords.accuracy || 50, t:Date.now() });
+  const sm = smooth(), first = !rawPos;
+  rawPos = sm.ll; rawAcc = sm.acc;
+  if (first || !$('#geoMsg').textContent.startsWith('지금 등굣길에서')) geoMsg(null);
+  applyPos();
+}
+function onGeoErr(err){
+  if (err.code === 1){ navigator.geolocation.clearWatch(watchId); watchId = null; }   // 권한 허용 후 다시 시도 가능
+  if (err.code === 1) geoMsg('위치 권한이 거부됐어요. 브라우저 설정에서 이 페이지의 위치 권한을 허용해 주세요.');
+  else if (err.code === 2) geoMsg('현재 위치를 찾을 수 없어요. GPS·위치 서비스가 켜져 있는지 확인해 주세요.');
+  else if (err.code === 3 && !rawPos) geoMsg('위치를 찾는 중이에요…');
+}
+
+/* ========== 탭 ========== */
+let curTab = 'now';
+document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => {
+  curTab = b.dataset.tab;
+  $('main').scrollTop = 0;
+  document.querySelectorAll('.tabs button').forEach(x => x.classList.toggle('on', x === b));
+  document.querySelectorAll('.tab').forEach(s => s.classList.toggle('on', s.id === 'tab-' + curTab));
+  if (curTab === 'map'){
+    initMap(); startGeo(); applyPos();
+    requestAnimationFrame(layoutMap);
+  }
+  tick();
+});
+
+/* ========== 토스트 & 루프 ========== */
+let toastT;
+function toast(m){ const t = $('#toast'); t.textContent = m; t.classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('show'), 2400); }
+function tick(){
+  const t = nowSod();
+  $('#clock').textContent = fmt(t);
+  updateCards(t);
+  if (curTab === 'plan') updatePlan(t);
+  if (curTab === 'map') updateMap(t);
+}
+// 화면 확대 막기: 두 손가락 확대 (두 번 탭 확대는 CSS touch-action 으로 막음)
+['gesturestart','gesturechange','gestureend'].forEach(ev => document.addEventListener(ev, e => e.preventDefault(), { passive:false }));
+document.addEventListener('touchmove', e => { if (e.touches.length > 1) e.preventDefault(); }, { passive:false });
+document.addEventListener('wheel', e => { if (e.ctrlKey) e.preventDefault(); }, { passive:false });
+document.addEventListener('dblclick', e => e.preventDefault(), { passive:false });
+function netBadge(){ $('#offBadge').classList.toggle('hidden', navigator.onLine); }
+window.addEventListener('online', netBadge); window.addEventListener('offline', netBadge); netBadge();
+if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) navigator.serviceWorker.register('sw.js').catch(() => {});
+function loop(){ tick(); setTimeout(loop, 1000 - (Date.now() % 1000) + 8); }
+// 다른 앱에 갔다 돌아오면 바로 갱신
+document.addEventListener('visibilitychange', () => { if (!document.hidden) tick(); });
+updatePlan(nowSod());
+loop();
+</script>
+</body>
+</html>
