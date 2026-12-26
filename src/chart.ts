@@ -44,9 +44,6 @@ function timeTicks(a: number, b: number, max: number): { d: number; text: string
 export function drawChart(el: HTMLElement, o: ChartOptions) {
   const W = el.clientWidth || 360;
   const H = el.clientHeight || 240;
-  // 눈금 글자 폭은 글꼴에 따라 달라지므로 실제로 재서 오른쪽 여백을 정한다.
-  const ctx = document.createElement('canvas').getContext('2d')!;
-  ctx.font = `12px ${getComputedStyle(el).fontFamily}`;
   const pad = { l: 20, r: 60, t: 44, b: 26 };
   const future = o.future ?? [];
   const all: (Point | FuturePoint)[] = [...o.past, ...future.slice(1)];
@@ -62,7 +59,6 @@ export function drawChart(el: HTMLElement, o: ChartOptions) {
     max += m;
   }
   const ticks = niceTicks(min, max);
-  pad.r = Math.max(60, ...ticks.map((t) => Math.ceil(ctx.measureText(axisWon(Number(t.toPrecision(12)))).width) + 17));
   const y0 = ticks[0];
   const y1 = ticks[ticks.length - 1];
   const d0 = all[0].d;
