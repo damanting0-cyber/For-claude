@@ -3,6 +3,7 @@ import qrcode from 'qrcode-generator'
 import { ask, h } from './dom.ts'
 import type { Drive } from './drive.ts'
 import { explain } from './errors.ts'
+import { clearOfflineData, loadSnapshot, offlineDrive } from './offline.ts'
 import { createClient, isRpc, openDrive, resume, type ApiKeys } from './telegram.ts'
 
 const KEYS = 'saved-drive-api'
@@ -130,8 +131,10 @@ export function showLogin(root: HTMLElement, done: (drive: Drive) => void, demo:
       clearTimeout(timer)
       waiting.remove()
     }
-    if (drive) done(drive)
-    else phoneStep()
+    if (drive) return done(drive)
+    // 로그인이 끊긴 계정의 목록은 남기지 않습니다.
+    await clearOfflineData()
+    phoneStep()
   }
 
   function phoneStep() {
@@ -230,8 +233,14 @@ export function showLogin(root: HTMLElement, done: (drive: Drive) => void, demo:
   const keys = builtinKeys() ?? savedKeys()
   if (!keys) return keysStep()
   show(demoButton())
-  connect(keys).catch((e) => {
+  connect(keys).catch(async (e) => {
     keysStep()
     error.textContent = explain(e)
+    const snapshot = await loadSnapshot()
+    if (snapshot) {
+      panel.append(
+        h('button', { type: 'button', onclick: () => done(offlineDrive(snapshot)) }, '저장된 목록 보기'),
+      )
+    }
   })
 }

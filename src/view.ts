@@ -9,6 +9,7 @@ import {
   type Kind,
 } from './drive.ts'
 import { explain } from './errors.ts'
+import { clearOfflineData, OFFLINE_MESSAGE, saveSnapshot, saveThumb } from './offline.ts'
 import { chooseTarget, toBlob } from './save.ts'
 import { createTransfers } from './transfers.ts'
 
@@ -37,6 +38,11 @@ export function showDrive(root: HTMLElement, drive: Drive, isDemo: boolean) {
   let limit = PAGE
   let loading = new AbortController()
   let busy = false
+  // 저장해 둔 목록을 보는 중이면 읽기 전용입니다.
+  const offlineSince = (drive as { offlineSince?: number }).offlineSince
+  const offline = offlineSince !== undefined
+  let loaded = false
+  let saveTimer = 0
 
   const transfers = createTransfers()
 
@@ -44,6 +50,12 @@ export function showDrive(root: HTMLElement, drive: Drive, isDemo: boolean) {
     if (!isDemo) localStorage.setItem(DRAFTS, JSON.stringify(drafts))
   }
   const allFolders = () => [...new Set([...drafts, ...[...items.values()].map((i) => i.folder)])]
+
+  function persist() {
+    if (isDemo || offline || !loaded || busy) return
+    clearTimeout(saveTimer)
+    saveTimer = window.setTimeout(() => saveSnapshot(drive.account, [...items.values()]), 500)
+  }
 
   const thumbQueue: { el: HTMLElement; item: DriveItem }[] = []
   let thumbWorkers = 0
@@ -55,6 +67,7 @@ export function showDrive(root: HTMLElement, drive: Drive, isDemo: boolean) {
       try {
         const blob = await drive.thumbnail(job.item)
         if (!blob) continue
+        if (!isDemo && !offline) saveThumb(job.item.id, blob)
         const url = thumbs.get(job.item.id) ?? URL.createObjectURL(blob)
         thumbs.set(job.item.id, url)
         job.el.replaceChildren(h('img', { src: url, alt: '' }))
@@ -113,7 +126,7 @@ export function showDrive(root: HTMLElement, drive: Drive, isDemo: boolean) {
         {},
         h('strong', { className: 'brand' }, '저장함'),
         search,
-        h('button', { className: 'primary', onclick: () => picker.click() }, '업로드'),
+        h('button', { className: 'primary', disabled: offline, onclick: () => picker.click() }, '업로드'),
         h(
           'details',
           { className: 'account' },
@@ -121,13 +134,20 @@ export function showDrive(root: HTMLElement, drive: Drive, isDemo: boolean) {
           h(
             'div',
             {},
-            h('button', { onclick: () => refresh() }, '새로고침'),
-            h('button', { onclick: logOut }, isDemo ? '체험 끝내기' : '로그아웃'),
+            h('button', { onclick: () => (offline ? location.reload() : refresh()) }, offline ? '다시 연결' : '새로고침'),
+            h('button', { disabled: offline, onclick: logOut }, isDemo ? '체험 끝내기' : '로그아웃'),
           ),
         ),
       ),
       isDemo
         ? h('p', { className: 'notice' }, '체험 모드입니다. 여기서 바꾼 내용은 텔레그램에 저장되지 않습니다.')
+        : null,
+      offline
+        ? h(
+            'p',
+            { className: 'notice' },
+            `오프라인입니다. ${new Date(offlineSince).toLocaleString('ko-KR')}에 저장한 목록이며, 파일은 연결해야 열 수 있습니다.`,
+          )
         : null,
       h(
         'main',
@@ -137,7 +157,7 @@ export function showDrive(root: HTMLElement, drive: Drive, isDemo: boolean) {
           'div',
           { className: 'toolbar' },
           crumbs,
-          h('button', { onclick: newFolder }, '새 폴더'),
+          h('button', { disabled: offline, onclick: newFolder }, '새 폴더'),
           sortSelect,
           viewButton,
         ),
@@ -215,7 +235,7 @@ export function showDrive(root: HTMLElement, drive: Drive, isDemo: boolean) {
     parts.forEach((part, i) =>
       crumbs.append('/', h('button', { className: 'link', onclick: go(parts.slice(0, i + 1).join('/')) }, part)),
     )
-    if (folder) {
+    if (folder && !offline) {
       crumbs.append(
         h('button', { className: 'quiet', onclick: renameFolder }, '폴더 이름 바꾸기'),
         h('button', { className: 'quiet', onclick: removeFolder }, '폴더 삭제'),
@@ -241,6 +261,7 @@ export function showDrive(root: HTMLElement, drive: Drive, isDemo: boolean) {
       },
     })
     const where = (query || kind) && item.folder ? `${item.folder}, ` : ''
+    check.disabled = offline
     const li = h(
       'li',
       { className: selected.has(item.id) ? 'selected' : '' },
@@ -313,6 +334,7 @@ export function showDrive(root: HTMLElement, drive: Drive, isDemo: boolean) {
         : query || kind ? '조건에 맞는 파일이 없습니다.'
         : '비어 있습니다. 파일을 끌어다 놓거나 업로드를 누르세요.'
     }
+    persist()
   }
 
   // ── 동작 ──
@@ -335,6 +357,7 @@ export function showDrive(root: HTMLElement, drive: Drive, isDemo: boolean) {
       if (current.signal.aborted) return
       for (const id of items.keys()) if (!seen.has(id)) items.delete(id)
       busy = false
+      loaded = true
       render()
     } catch (e) {
       if (current.signal.aborted) return
@@ -344,6 +367,7 @@ export function showDrive(root: HTMLElement, drive: Drive, isDemo: boolean) {
   }
 
   function upload(files: File[]) {
+    if (offline) return toast(OFFLINE_MESSAGE)
     const target = folder
     const max = (drive.account.premium ? 4 : 2) * 1024 ** 3
     for (const file of files) {
@@ -506,7 +530,7 @@ export function showDrive(root: HTMLElement, drive: Drive, isDemo: boolean) {
         'div',
         { className: 'row end' },
         h('button', { onclick: () => dialog.close() }, '닫기'),
-        h('button', { className: 'primary', onclick: () => download([item]) }, '다운로드'),
+        h('button', { className: 'primary', disabled: offline, onclick: () => download([item]) }, '다운로드'),
       ),
     )
     dialog.onclose = () => {
@@ -518,6 +542,7 @@ export function showDrive(root: HTMLElement, drive: Drive, isDemo: boolean) {
     dialog.showModal()
 
     if (item.kind === 'note') return body.replaceChildren(h('pre', {}, item.note))
+    if (offline) return body.replaceChildren(h('p', {}, `${formatSize(item.size)}. 인터넷에 연결하면 열 수 있습니다.`))
     if (item.kind === 'document' || item.size > PREVIEW_LIMIT) {
       return body.replaceChildren(h('p', {}, `${formatSize(item.size)}. 다운로드해서 열어 주세요.`))
     }
@@ -549,6 +574,8 @@ export function showDrive(root: HTMLElement, drive: Drive, isDemo: boolean) {
     loading.abort()
     try {
       await drive.logOut()
+      clearTimeout(saveTimer)
+      await clearOfflineData()
       localStorage.removeItem(DRAFTS)
       location.reload()
     } catch (e) {
@@ -579,6 +606,13 @@ export function showDrive(root: HTMLElement, drive: Drive, isDemo: boolean) {
     // 폴더를 끌어오면 크기 0인 항목이 되어 걸러집니다.
     upload([...e.dataTransfer!.files])
   })
+
+  // 연결 상태가 바뀌면 알려 주고, 돌아오면 다시 불러옵니다.
+  window.addEventListener('online', () => {
+    if (offline) location.reload()
+    else if (!isDemo) refresh()
+  })
+  window.addEventListener('offline', () => toast('인터넷 연결이 끊겼습니다.'))
 
   render()
   refresh()
