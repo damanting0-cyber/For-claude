@@ -5,10 +5,11 @@ import {
   addMonths, axisWon, dateLong, duration, esc, fromDay, monthLong, today, toDay, won, wonShort,
 } from './format';
 import {
-  CATEGORIES, MAX_AMOUNT, empty, latest, netSeries, parseBackup, putSnapshot, removeItem, sampleData, serialize,
-  totals, valuesFor, within, type Data, type Item, type Kind, type Point,
+  CATEGORIES, MAX_AMOUNT, empty, latest, netSeries, parseBackup, putSnapshot, removeItem, sampleData,
+  totals, valuesFor, within, KINDS, KIND_LABEL, type Data, type Item, type Kind, type Point,
 } from './model';
 import * as store from './store';
+import { decodeBackup, encodeBackup } from './codec';
 
 const $ = <T extends Element>(s: string, root: ParentNode = document) => root.querySelector<T>(s)!;
 const view = $<HTMLElement>('#view');
@@ -91,7 +92,7 @@ function banners() {
     const at = store.backupAt();
     const days = at ? toDay(today()) - toDay(at) : null;
     if (days === null || days > 30)
-      h += `<aside class="note row"><p>${days === null ? '아직 백업한 적이 없어요.' : `마지막 백업이 ${days}일 전이에요.`}</p><button class="link" data-act="export">백업하기</button></aside>`;
+      h += `<aside class="note row"><p>${days === null ? '아직 백업한 적이 없어요.' : `마지막 백업이 ${days}일 전이에요.`}</p><button class="link" data-act="copy">백업 코드 복사</button></aside>`;
   }
   return h;
 }
@@ -100,10 +101,10 @@ function homeView() {
   if (!data.items.length)
     return `${installNote()}<section class="empty">
       <h1>내 순자산을 한눈에</h1>
-      <p>통장, 주식, 집, 대출처럼 가진 돈과 갚을 돈을 하나씩 추가하세요. 순자산은 자동으로 계산돼요.</p>
+      <p>현재 있는 돈, 들어올 돈, 나갈 돈을 하나씩 추가하세요. 순자산은 자동으로 계산돼요.</p>
       <button class="primary" data-act="add">첫 항목 추가</button>
       <button class="secondary" data-act="sample">예시 데이터로 둘러보기</button>
-      <button class="link" data-act="import">백업 파일에서 복원</button>
+      <button class="link" data-act="restore">백업에서 복원</button>
       <p class="fine">입력한 내용은 이 기기에만 저장되고 외부로 전송되지 않아요.</p>
     </section>`;
 
@@ -122,12 +123,12 @@ function homeView() {
 
   return `${banners()}
     <header class="hero"><h1>순자산</h1><p class="big">${won(t.net)}</p>${change}</header>
+    <dl class="split">${KINDS.map((k) => `<div><dt>${KIND_LABEL[k]}</dt><dd>${k === 'debt' && t[k] ? '−' : ''}${wonShort(t[k])}</dd></div>`).join('')}</dl>
     <div class="chart" id="chart"></div>
     ${segment('range', [[3, '3개월'], [6, '6개월'], [12, '1년'], [0, '전체']], ui.range, '그래프 기간')}
     ${teaser}
     <button class="primary" data-act="record">잔액 기록하기</button>
-    ${group('asset', '자산', t.asset)}
-    ${group('debt', '부채', t.debt)}
+    ${KINDS.map((k) => group(k, KIND_LABEL[k], t[k])).join('')}
     <button class="secondary" data-act="add">항목 추가</button>`;
 }
 
@@ -256,9 +257,10 @@ function settingsView() {
   return `<header class="page"><h1>백업·설정</h1></header>
     <section class="group"><h2><span>백업</span></h2>
       <p>${at ? `마지막 백업: ${dateLong(at)}` : '아직 백업한 적이 없어요.'}</p>
-      <p>기록은 이 기기에만 있어요. 기기를 바꾸거나 앱을 지우면 사라지니, 백업 파일을 iCloud Drive 같은 곳에 보관하세요. 파일은 암호화되지 않으니 공유에 주의하세요.</p>
-      <button class="primary" data-act="export" ${data.items.length ? '' : 'disabled'}>백업 파일 저장</button>
-      <button class="secondary" data-act="import">백업에서 복원</button>
+      <p>기록은 이 기기에만 있어요. 백업 코드를 복사해 메모 앱 등에 붙여넣어 보관하세요. 코드는 암호가 아니라서 가진 사람은 누구나 복원할 수 있어요.</p>
+      <button class="primary" data-act="copy" ${data.items.length ? '' : 'disabled'}>백업 코드 복사${data.items.length ? ` (${encodeBackup(data).length.toLocaleString('ko-KR')}자)` : ''}</button>
+      <button class="secondary" data-act="restore">백업에서 복원</button>
+      <button class="link" data-act="export" ${data.items.length ? '' : 'disabled'}>파일로 저장</button>
       ${store.readUndo() ? '<button class="link" data-act="undo">복원·삭제하기 전으로 되돌리기</button>' : ''}</section>
     ${
       isApp
@@ -337,6 +339,8 @@ function confirmSheet(title: string, body: string, action: string, danger = fals
   });
 }
 
+const NAME_HINT: Record<Kind, string> = { asset: '예: 월급 통장', income: '예: 이번 달 급여', debt: '예: 카드 결제 예정' };
+
 function itemSheet(item?: Item) {
   const kind = item?.kind ?? 'asset';
   const value = item ? (latest(data)?.values[item.id] ?? 0) : null;
@@ -345,12 +349,12 @@ function itemSheet(item?: Item) {
     return list.map((c) => `<option ${c === sel ? 'selected' : ''}>${esc(c)}</option>`).join('');
   };
   openSheet(`<form>${sheetHead(item ? '항목 수정' : '항목 추가')}
-    <div class="segment" role="radiogroup" aria-label="종류">
-      <label><input type="radio" name="kind" value="asset" ${kind === 'asset' ? 'checked' : ''}/><span>자산</span></label>
-      <label><input type="radio" name="kind" value="debt" ${kind === 'debt' ? 'checked' : ''}/><span>부채</span></label></div>
+    <div class="segment" role="radiogroup" aria-label="종류">${KINDS.map(
+      (k) => `<label><input type="radio" name="kind" value="${k}" ${kind === k ? 'checked' : ''}/><span>${KIND_LABEL[k]}</span></label>`,
+    ).join('')}</div>
     <label class="field"><span>분류</span><select name="category">${options(kind, item?.category)}</select></label>
-    <label class="field"><span>이름</span><input name="name" maxlength="30" autocomplete="off" placeholder="${kind === 'asset' ? '예: 월급 통장' : '예: 전세자금대출'}" value="${esc(item?.name ?? '')}"/></label>
-    ${amountField('amount', '현재 잔액', value)}
+    <label class="field"><span>이름</span><input name="name" maxlength="30" autocomplete="off" placeholder="${NAME_HINT[kind]}" value="${esc(item?.name ?? '')}"/></label>
+    ${amountField('amount', '금액', value)}
     ${
       !item && data.snapshots.length
         ? `<label class="check"><input type="checkbox" name="backfill"/><span>지난 기록에도 같은 금액 넣기<small>전부터 있던 항목이면 켜세요. 끄면 오늘 순자산이 갑자기 변한 것처럼 보여요.</small></span></label>`
@@ -364,7 +368,7 @@ function itemSheet(item?: Item) {
   form.onchange = (e) => {
     if ((e.target as HTMLInputElement).name !== 'kind') return;
     el('category').innerHTML = options(getKind());
-    el('name').placeholder = getKind() === 'asset' ? '예: 월급 통장' : '예: 전세자금대출';
+    el('name').placeholder = NAME_HINT[getKind()];
   };
   form.onsubmit = (e) => {
     e.preventDefault();
@@ -394,7 +398,7 @@ function itemSheet(item?: Item) {
   if (del && item)
     del.onclick = async () => {
       if (
-        (await confirmSheet(`‘${item.name}’ 항목을 삭제할까요?`, '지난 기록에서도 빠져서 과거 순자산이 달라져요. 해지했거나 다 갚은 항목이라면 잔액을 0원으로 바꾸세요.', '항목 삭제', true)) &&
+        (await confirmSheet(`‘${item.name}’ 항목을 삭제할까요?`, '지난 기록에서도 빠져서 과거 순자산이 달라져요. 해지했거나 이미 받거나 낸 돈이라면 금액을 0원으로 바꾸세요.', '항목 삭제', true)) &&
         commit(removeItem(data, item.id))
       )
         toast('항목을 삭제했어요.');
@@ -412,11 +416,11 @@ const newId = () => Date.now().toString(36) + '-' + crypto.getRandomValues(new U
 function recordSheet(editDate?: string, startDate = recordDate()) {
   const fields = (date: string) => {
     const v = valuesFor(data, date);
-    return (['asset', 'debt'] as Kind[])
+    return KINDS
       .map((k) => {
         const items = data.items.filter((i) => i.kind === k);
         return items.length
-          ? `<fieldset><legend>${k === 'asset' ? '자산' : '부채'}</legend>${items.map((i) => amountField(i.id, esc(i.name), v[i.id] ?? 0)).join('')}</fieldset>`
+          ? `<fieldset><legend>${KIND_LABEL[k]}</legend>${items.map((i) => amountField(i.id, esc(i.name), v[i.id] ?? 0)).join('')}</fieldset>`
           : '';
       })
       .join('');
@@ -480,9 +484,31 @@ function goalSheet() {
 
 /* ---------- 백업 ---------- */
 
+function markBackup(msg: string) {
+  if (!data.sample) store.setBackupAt(today());
+  render();
+  toast(msg);
+}
+
+function codeSheet(code: string) {
+  openSheet(`<form>${sheetHead('백업 코드')}<p>아래 글자를 모두 선택해 복사하세요.</p>
+    <textarea readonly rows="8" aria-label="백업 코드">${esc(code)}</textarea></form>`);
+  $<HTMLTextAreaElement>('textarea', sheet).select();
+}
+
+/** iOS는 누른 직후에만 복사를 허용하므로 코드를 바로 만들어 넣는다. */
+function copyBackup() {
+  const code = encodeBackup(data);
+  const failed = () => codeSheet(code);
+  if (!navigator.clipboard) return failed();
+  navigator.clipboard
+    .writeText(code)
+    .then(() => markBackup(`백업 코드 ${code.length.toLocaleString('ko-KR')}자를 복사했어요. 메모에 붙여넣어 보관하세요.`), failed);
+}
+
 async function exportBackup() {
-  const name = `순자산-백업-${today()}.json`;
-  const file = new File([serialize(data)], name, { type: 'application/json' });
+  const name = `순자산-백업-${today()}.txt`;
+  const file = new File([encodeBackup(data)], name, { type: 'text/plain' });
   // 홈 화면 앱에서는 다운로드가 안 될 수 있어 iOS는 공유 시트(‘파일에 저장’)를 쓴다.
   if (isIOS && navigator.canShare?.({ files: [file] })) {
     try {
@@ -498,29 +524,44 @@ async function exportBackup() {
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 60_000);
   }
-  if (!data.sample) store.setBackupAt(today());
-  render();
-  toast('백업 파일을 내보냈어요.');
+  markBackup('백업 파일을 내보냈어요.');
+}
+
+/** 백업 코드와 이전 버전의 JSON 백업을 모두 읽는다. */
+const readBackup = (t: string) => (t.trim().startsWith('{') ? parseBackup(t.trim()) : decodeBackup(t));
+
+async function restoreFrom(text: string) {
+  let next: Data;
+  try {
+    next = readBackup(text);
+  } catch (e) {
+    toast((e as Error).message);
+    return;
+  }
+  const l = latest(next);
+  const summary = `항목 ${next.items.length}개, 기록 ${next.snapshots.length}개${l ? `, 마지막 기록 ${dateLong(l.date)} 순자산 ${wonShort(totals(next, l).net)}` : ''}.`;
+  const warn = data.items.length ? ' 지금 기록은 이 백업으로 바뀌어요.' : '';
+  if (await confirmSheet('이 백업을 복원할까요?', summary + warn, '복원')) replaceAll(next, '백업을 복원했어요.');
+}
+
+function restoreSheet() {
+  openSheet(`<form>${sheetHead('백업에서 복원')}
+    <label class="field"><span>백업 코드 붙여넣기</span><textarea name="code" rows="6" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="N1로 시작하는 글자"></textarea></label>
+    <button class="primary">복원</button><button type="button" class="link" data-act="import">파일에서 선택</button></form>`);
+  const form = $<HTMLFormElement>('form', sheet);
+  form.onsubmit = (e) => {
+    e.preventDefault();
+    void restoreFrom($<HTMLTextAreaElement>('textarea', form).value);
+  };
 }
 
 function importBackup() {
   const input = document.createElement('input');
   input.type = 'file';
-  input.accept = '.json,application/json';
+  input.accept = '.txt,.json,text/plain,application/json';
   input.onchange = async () => {
     const file = input.files?.[0];
-    if (!file) return;
-    let next: Data;
-    try {
-      next = parseBackup(await file.text());
-    } catch (e) {
-      toast((e as Error).message);
-      return;
-    }
-    const l = latest(next);
-    const summary = `항목 ${next.items.length}개, 기록 ${next.snapshots.length}개${l ? `, 마지막 기록 ${dateLong(l.date)} 순자산 ${wonShort(totals(next, l).net)}` : ''}.`;
-    const warn = data.items.length ? ' 지금 기록은 이 백업으로 바뀌어요.' : '';
-    if (await confirmSheet('이 백업을 복원할까요?', summary + warn, '복원')) replaceAll(next, '백업을 복원했어요.');
+    if (file) void restoreFrom(await file.text());
   };
   input.click();
 }
@@ -565,6 +606,8 @@ const actions: Record<string, (v: string) => void> = {
     commit(empty());
     actions.tab('home');
   },
+  copy: copyBackup,
+  restore: restoreSheet,
   export: () => void exportBackup(),
   import: importBackup,
   undo: async () => {
@@ -590,7 +633,7 @@ function setUi(key: 'range' | 'basis' | 'horizon', v: string) {
 document.addEventListener('click', (e) => {
   // 바깥쪽을 누르면 닫되, 여러 값을 입력하는 기록 시트는 실수로 닫히지 않게 한다
   if (e.target === sheet) {
-    if (!sheet.querySelector('.record-form')) sheet.close();
+    if (!sheet.querySelector('.record-form, textarea')) sheet.close();
     return;
   }
   const b = (e.target as Element).closest<HTMLElement>('[data-act]');

@@ -4,13 +4,15 @@ import { addMonths, duration, toDay, wonShort } from '../src/format';
 import {
   empty, netSeries, parseBackup, putSnapshot, removeItem, sampleData, serialize, totals, valuesFor, within,
 } from '../src/model';
+import { decodeBackup, encodeBackup } from '../src/codec';
 
 describe('기록', () => {
   const d = sampleData('2026-12-26');
   it('순자산은 자산에서 부채를 뺀다', () => {
     const t = totals(d, d.snapshots[0]);
-    expect(t.net).toBe(t.asset - t.debt);
-    expect(t.debt).toBe(120_000_000);
+    expect(t.net).toBe(t.asset + t.income - t.debt);
+    expect(t.income).toBe(3_200_000);
+    expect(t.debt).toBe(120_900_000);
   });
   it('같은 날짜는 덮어쓰고 순서를 유지한다', () => {
     let x = putSnapshot(empty(), '2026-03-01', { a: 1 });
@@ -22,7 +24,7 @@ describe('기록', () => {
     expect(valuesFor(x, '2026-04-01').a).toBe(3);
   });
   it('항목 삭제는 과거 기록에서도 빠진다', () => {
-    const x = removeItem(d, 's6');
+    const x = removeItem(removeItem(d, 's6'), 's8');
     expect(totals(x, x.snapshots[0]).debt).toBe(0);
     expect(() => parseBackup(serialize(x))).not.toThrow();
   });
@@ -88,6 +90,61 @@ describe('백업', () => {
     ['위험한 id', mutate((x) => (x.data.items[0].id = '"><img>'))],
     ['없는 항목 참조', mutate((x) => (x.data.items.pop()))],
   ])('거부: %s', (_n, text) => expect(() => parseBackup(text)).toThrow());
+});
+
+describe('백업 코드', () => {
+  const d = sampleData('2026-12-26');
+  // id는 저장하지 않으므로 위치 기준으로 비교한다
+  const view = (x: typeof d) => ({
+    goal: x.goal,
+    sample: !!x.sample,
+    items: x.items.map(({ id: _, ...i }) => i),
+    rows: x.snapshots.map((s) => [s.date, ...x.items.map((i) => s.values[i.id] ?? 0)]),
+  });
+  const round = (x: typeof d) => expect(view(decodeBackup(encodeBackup(x)))).toEqual(view(x));
+
+  it('복원하면 같다', () => {
+    round(d);
+    round(empty());
+    round({
+      items: [
+        { id: 'a', name: '우리 집 🏠 "청약"', kind: 'income', category: '직접 만든 분류' },
+        { id: 'b', name: '기타 부채', kind: 'debt', category: '기타 부채' },
+      ],
+      snapshots: [
+        { date: '1999-12-31', values: { a: 1e14, b: 7 } },
+        { date: '2026-01-01', values: { a: 0 } },
+        { date: '2026-01-02', values: { a: 99_999_999_999_999, b: 13 } },
+      ],
+      goal: 1e14,
+    });
+  });
+  it('무작위 데이터도 복원한다', () => {
+    let seed = 1;
+    const rand = (n: number) => (seed = (seed * 48271) % 2147483647) % n;
+    for (let t = 0; t < 300; t++) {
+      const items = Array.from({ length: rand(6) }, (_, i) => ({
+        id: 'i' + i, name: '항목' + rand(1000), kind: (['asset', 'income', 'debt'] as const)[rand(3)], category: '예금·현금',
+      }));
+      const snapshots = Array.from({ length: rand(20) }, (_, k) => ({
+        date: addMonths('2020-01-15', k),
+        values: Object.fromEntries(items.map((i) => [i.id, rand(3) ? rand(2147483646) * [1, 10000, 7][rand(3)] : 0])),
+      }));
+      round({ items, snapshots, goal: rand(2) ? rand(1e9) + 1 : null });
+    }
+  });
+  it('줄바꿈이 섞여도 읽는다', () => {
+    const code = encodeBackup(d).replace(/(.{20})/g, '$1\n  ');
+    expect(view(decodeBackup(code))).toEqual(view(d));
+  });
+  it('잘리거나 바뀐 코드는 거부한다', () => {
+    const code = encodeBackup(d);
+    expect(() => decodeBackup(code.slice(0, -3))).toThrow();
+    for (let i = 2; i < code.length; i += 7)
+      expect(() => decodeBackup(code.slice(0, i) + (code[i] === 'A' ? 'B' : 'A') + code.slice(i + 1))).toThrow();
+    expect(() => decodeBackup('안녕하세요')).toThrow();
+  });
+  it('JSON보다 훨씬 짧다', () => expect(encodeBackup(d).length).toBeLessThan(serialize(d).length / 10));
 });
 
 describe('표시', () => {

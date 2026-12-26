@@ -33,6 +33,6 @@ function precache(): Plugin {
 export default defineConfig({
   base: './', // 하위 경로(GitHub Pages 등) 어디에 올려도 동작
   // GitHub Pages가 브랜치에서 바로 읽을 수 있는 폴더
-  build: { outDir: 'docs', target: ['es2021', 'safari15.4'] },
+  build: { outDir: 'docs', assetsInlineLimit: 0, target: ['es2021', 'safari15.4'] },
   plugins: [precache()],
 });

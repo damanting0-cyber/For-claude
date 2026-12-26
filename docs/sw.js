@@ -1,12 +1,20 @@
 const PREFIX = 'networth-';
-const CACHE = PREFIX + 'f7c984eb96ba';
-const FILES = ["./apple-touch-icon.png", "./assets/index-CN-crPIj.js", "./assets/index-hznKF3Vi.css", "./icon-192.png", "./icon-512.png", "./index.html", "./manifest.webmanifest"];
+const CACHE = PREFIX + 'bf9b4031be6a';
+const FILES = ["./apple-touch-icon.png", "./assets/PretendardVariable-CJuje-Rk.woff2", "./assets/index-COem0PQT.css", "./assets/index-DMQbVFxN.js", "./icon-192.png", "./icon-512.png", "./index.html", "./licenses/Pretendard-LICENSE.txt", "./manifest.webmanifest"];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(
     caches
       .open(CACHE)
-      .then((c) => c.addAll(FILES.map((f) => new Request(f, { cache: 'reload' }))))
+      .then((c) =>
+        Promise.all(
+          FILES.map(async (f) => {
+            // 이름에 해시가 있는 파일(글꼴 등)은 이미 받은 것을 다시 쓴다.
+            const old = f.startsWith('./assets/') && (await caches.match(f, { ignoreVary: true }));
+            return old ? c.put(f, old) : c.add(new Request(f, { cache: 'reload' }));
+          }),
+        ),
+      )
       .then(() => self.skipWaiting()),
   );
 });

@@ -6,7 +6,15 @@ self.addEventListener('install', (e) => {
   e.waitUntil(
     caches
       .open(CACHE)
-      .then((c) => c.addAll(FILES.map((f) => new Request(f, { cache: 'reload' }))))
+      .then((c) =>
+        Promise.all(
+          FILES.map(async (f) => {
+            // 이름에 해시가 있는 파일(글꼴 등)은 이미 받은 것을 다시 쓴다.
+            const old = f.startsWith('./assets/') && (await caches.match(f, { ignoreVary: true }));
+            return old ? c.put(f, old) : c.add(new Request(f, { cache: 'reload' }));
+          }),
+        ),
+      )
       .then(() => self.skipWaiting()),
   );
 });

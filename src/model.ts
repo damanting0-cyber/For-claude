@@ -1,6 +1,9 @@
 import { addMonths, toDay } from './format';
 
-export type Kind = 'asset' | 'debt';
+/** asset: 현재 있는 돈, income: 들어올 돈, debt: 나갈 돈 (저장 호환을 위해 기존 이름 유지) */
+export const KINDS = ['asset', 'income', 'debt'] as const;
+export type Kind = (typeof KINDS)[number];
+export const KIND_LABEL: Record<Kind, string> = { asset: '현재 있는 돈', income: '들어올 돈', debt: '나갈 돈' };
 export interface Item {
   id: string;
   name: string;
@@ -19,9 +22,11 @@ export interface Data {
   sample?: boolean;
 }
 
+// 백업 코드가 분류를 번호로 저장하므로 순서를 바꾸지 말고 끝에만 추가한다.
 export const CATEGORIES: Record<Kind, string[]> = {
   asset: ['예금·현금', '주식·펀드', '부동산', '전세·보증금', '연금', '코인', '기타 자산'],
-  debt: ['주택담보대출', '전세대출', '신용대출', '카드', '기타 부채'],
+  income: ['급여·상여', '빌려준 돈', '환급금', '받을 보증금', '기타 수입'],
+  debt: ['주택담보대출', '전세대출', '신용대출', '카드', '기타 부채', '고정지출', '세금', '빌린 돈'],
 };
 export const MAX_AMOUNT = 1e14;
 
@@ -29,14 +34,9 @@ export const empty = (): Data => ({ items: [], snapshots: [], goal: null });
 export const latest = (d: Data): Snapshot | undefined => d.snapshots[d.snapshots.length - 1];
 
 export function totals(d: Data, s: Snapshot | undefined) {
-  let asset = 0;
-  let debt = 0;
-  for (const it of d.items) {
-    const v = s?.values[it.id] ?? 0;
-    if (it.kind === 'asset') asset += v;
-    else debt += v;
-  }
-  return { asset, debt, net: asset - debt };
+  const sum: Record<Kind, number> = { asset: 0, income: 0, debt: 0 };
+  for (const it of d.items) sum[it.kind] += s?.values[it.id] ?? 0;
+  return { ...sum, net: sum.asset + sum.income - sum.debt };
 }
 
 export interface Point {
@@ -106,18 +106,23 @@ export function parseBackup(text: string): Data {
   }
   if (!isObj(raw) || raw.app !== APP || !isObj(raw.data)) throw new Error('순자산 백업 파일이 아니에요.');
   if (raw.version !== 1) throw new Error('더 새로운 버전에서 만든 백업이에요. 앱을 새로고침한 뒤 다시 시도해 주세요.');
+  return checkData(raw.data);
+}
+
+/** 읽어온 데이터의 모양과 값을 검사한다. */
+export function checkData(input: object): Data {
 
   const bad = () => new Error('백업 파일이 손상됐어요. 다른 백업 파일을 선택해 주세요.');
-  const { items, snapshots, goal, sample } = raw.data;
+  const { items, snapshots, goal, sample } = input as Record<string, unknown>;
   if (!Array.isArray(items) || !Array.isArray(snapshots)) throw bad();
 
   const ids = new Set<string>();
   const outItems = items.map((i: unknown): Item => {
     if (!isObj(i) || typeof i.id !== 'string' || !/^[A-Za-z0-9-]{1,64}$/.test(i.id) || ids.has(i.id)) throw bad();
     if (typeof i.name !== 'string' || typeof i.category !== 'string') throw bad();
-    if (i.kind !== 'asset' && i.kind !== 'debt') throw bad();
+    if (!KINDS.includes(i.kind as Kind)) throw bad();
     ids.add(i.id);
-    return { id: i.id, name: i.name, kind: i.kind, category: i.category };
+    return { id: i.id, name: i.name, kind: i.kind as Kind, category: i.category };
   });
   const dates = new Set<string>();
   const outSnaps = snapshots.map((s: unknown): Snapshot => {
@@ -145,6 +150,8 @@ export function sampleData(now: string): Data {
     { id: 's4', name: '퇴직연금', kind: 'asset', category: '연금' },
     { id: 's5', name: '전세 보증금', kind: 'asset', category: '전세·보증금' },
     { id: 's6', name: '전세자금대출', kind: 'debt', category: '전세대출' },
+    { id: 's7', name: '이번 달 급여', kind: 'income', category: '급여·상여' },
+    { id: 's8', name: '카드 결제 예정', kind: 'debt', category: '카드' },
   ];
   const stock = [2150, 2230, 2090, 2310, 2480, 2390, 2620, 2790, 2700, 2540, 2860, 3010, 3180, 3120, 3390];
   const cash = [310, 280, 340, 260, 390, 300, 350, 270, 420, 330, 290, 380, 310, 360, 340];
@@ -158,6 +165,8 @@ export function sampleData(now: string): Data {
       s4: (1450 + i * 38) * 10_000,
       s5: 200_000_000,
       s6: (12_000 - i * 45) * 10_000,
+      s7: 3_200_000,
+      s8: (90 + (i % 4) * 15) * 10_000,
     },
   }));
   return { items, snapshots, goal: 300_000_000, sample: true };
