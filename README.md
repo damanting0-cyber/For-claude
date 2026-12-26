@@ -15,10 +15,10 @@
 npm install
 npm run dev      # 개발 서버
 npm test         # 계산·백업 테스트
-npm run build    # dist/에 배포용 빌드
+npm run build    # docs/에 배포용 빌드
 ```
 
-`dist/`의 내용을 HTTPS 정적 호스팅에 그대로 올리면 됩니다. 하위 경로에서도 동작합니다.
+GitHub Pages는 Settings → Pages에서 이 브랜치의 `/docs` 폴더를 선택하면 배포됩니다. 다른 HTTPS 정적 호스팅에는 `docs/`의 내용을 그대로 올리면 됩니다.
 
 ## 아이폰에 추가
 

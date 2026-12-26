@@ -15,7 +15,7 @@ function precache(): Plugin {
     closeBundle() {
       const walk = (d: string): string[] =>
         readdirSync(d).flatMap((f) => (statSync(join(d, f)).isDirectory() ? walk(join(d, f)) : [join(d, f)]));
-      const files = walk(out).filter((f) => !f.endsWith('sw.js')).sort();
+      const files = walk(out).filter((f) => !f.endsWith('sw.js') && !f.endsWith('.nojekyll')).sort();
       const hash = createHash('sha256');
       for (const f of files) hash.update(relative(out, f)).update(readFileSync(f));
       const sw = join(out, 'sw.js');
@@ -32,6 +32,7 @@ function precache(): Plugin {
 
 export default defineConfig({
   base: './', // 하위 경로(GitHub Pages 등) 어디에 올려도 동작
-  build: { target: ['es2021', 'safari15.4'] },
+  // GitHub Pages가 브랜치에서 바로 읽을 수 있는 폴더
+  build: { outDir: 'docs', target: ['es2021', 'safari15.4'] },
   plugins: [precache()],
 });
