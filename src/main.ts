@@ -20,7 +20,7 @@ const toastEl = $<HTMLElement>('#toast');
 type Tab = 'home' | 'records' | 'forecast' | 'settings';
 const loaded = store.load();
 let data: Data = loaded.data;
-const ui = { tab: 'home' as Tab, range: 6, basis: 12, horizon: 60 };
+const ui = { tab: 'home' as Tab, range: 6, basis: 12, horizon: 60, month: '' };
 
 const isIOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Mac/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
 const isApp = matchMedia('(display-mode: standalone)').matches || (navigator as { standalone?: boolean }).standalone === true;
@@ -157,24 +157,55 @@ function group(kind: Kind, title: string, total: number) {
 function recordsView() {
   const series = netSeries(data);
   const head = `<header class="page"><h1>기록</h1></header>`;
-  if (!series.length)
+  if (!data.items.length)
     return `${head}<p class="lead">아직 기록이 없어요. 홈에서 항목을 추가하면 첫 기록이 만들어져요.</p>
       <button class="primary" data-act="add">첫 항목 추가</button>`;
-  let year = '';
-  const list = data.snapshots
-    .map((s, i) => ({ s, i }))
-    .reverse()
-    .map(({ s, i }) => {
-      const y = s.date.slice(0, 4);
-      const h = y !== year ? `<h2 class="year">${y}년</h2>` : '';
-      year = y;
-      const v = series[i].v;
-      return `${h}<button class="item record" data-act="record" data-v="${s.date}"><span>${+s.date.slice(5, 7)}월 ${+s.date.slice(8)}일</span>
-        <span class="num"><b>${won(v)}</b><small>${i ? delta(v - series[i - 1].v) : '첫 기록'}</small></span></button>`;
-    })
-    .join('');
-  return `${head}<p class="lead">날짜를 누르면 그날의 잔액을 고칠 수 있어요. 지난 날짜의 잔액을 추가하면 추세가 더 정확해져요.</p>
-    <button class="primary" data-act="record">잔액 기록하기</button>${list}`;
+
+  const max = recordDate();
+  const month = (ui.month ||= (latest(data)?.date ?? max).slice(0, 7));
+  const byDate = new Map(series.map((p, i) => [data.snapshots[i].date, { v: p.v, diff: i ? p.v - series[i - 1].v : null }]));
+  const first = `${month}-01`;
+  const lead = new Date(first + 'T00:00:00Z').getUTCDay();
+  const days = +fromDay(toDay(addMonths(first, 1)) - 1).slice(8);
+
+  const cells = Array.from({ length: days }, (_, i) => {
+    const date = `${month}-${String(i + 1).padStart(2, '0')}`;
+    const r = byDate.get(date);
+    const cls = r ? (r.diff === null || !r.diff ? 'has' : r.diff > 0 ? 'has up' : 'has down') : '';
+    const mark = !r ? '' : r.diff === null ? '시작' : r.diff ? (r.diff > 0 ? '+' : '−') + compact(Math.abs(r.diff)) : '0';
+    const label = `${dateLong(date)}, ${r ? `순자산 ${won(r.v)}` + (r.diff ? `, ${won(Math.abs(r.diff))} ${r.diff > 0 ? '증가' : '감소'}` : '') : '기록 없음'}`;
+    return `<button class="day ${cls}" data-act="day" data-v="${date}" aria-label="${label}" ${date === today() ? 'aria-current="date"' : ''} ${date > max && !r ? 'disabled' : ''}>
+      <span>${i + 1}</span><small>${mark}</small></button>`;
+  }).join('');
+
+  const inMonth = series.filter((_, i) => data.snapshots[i].date.startsWith(month));
+  const end = inMonth[inMonth.length - 1];
+  const before = series.filter((_, i) => data.snapshots[i].date < first).pop() ?? inMonth[0];
+  const summary = end
+    ? `<dl class="split"><div><dt>월말 순자산</dt><dd>${won(end.v)}</dd></div><div><dt>이달 변화</dt><dd>${delta(end.v - before.v)}</dd></div><div><dt>기록한 날</dt><dd>${inMonth.length}일</dd></div></dl>`
+    : '<p class="lead">이 달에는 기록이 없어요.</p>';
+
+  const oldest = data.snapshots[0]?.date.slice(0, 7) ?? month;
+  const arrow = (step: number, label: string, path: string, off: boolean) =>
+    `<button data-act="month" data-v="${step}" aria-label="${label}" ${off ? 'disabled' : ''}>${icon(path)}</button>`;
+
+  return `${head}
+    <div class="month">${arrow(-1, '이전 달', '<path d="M15 5l-7 7 7 7"/>', false)}
+      <h2 aria-live="polite">${monthLong(first)}</h2>
+      ${arrow(1, '다음 달', '<path d="M9 5l7 7-7 7"/>', month >= max.slice(0, 7))}</div>
+    <div class="calendar">${['일', '월', '화', '수', '목', '금', '토'].map((w) => `<span aria-hidden="true">${w}</span>`).join('')}${'<i></i>'.repeat(lead)}${cells}</div>
+    ${month !== oldest && oldest < month ? `<button class="link jump" data-act="month-to" data-v="${oldest}">첫 기록이 있는 달로</button>` : ''}
+    ${summary}
+    <p class="fine">날짜를 누르면 그날의 잔액을 보고 고치거나 새로 기록할 수 있어요.</p>
+    <button class="primary" data-act="record">잔액 기록하기</button>`;
+}
+
+/** 달력 칸에 넣는 짧은 금액: 850, 1.2만, 123만, 1.5억 */
+function compact(n: number): string {
+  const f = (v: number, digits: number) => v.toLocaleString('ko-KR', { maximumFractionDigits: digits });
+  if (n >= 1e8) return f(n / 1e8, 1) + '억';
+  if (n >= 1e4) return f(n / 1e4, n < 1e6 ? 1 : 0) + '만';
+  return f(n, 0);
 }
 
 /* ---------- 예측 ---------- */
@@ -598,6 +629,12 @@ const actions: Record<string, (v: string) => void> = {
   add: () => itemSheet(),
   edit: (v) => itemSheet(data.items.find((i) => i.id === v)),
   record: (v) => (data.items.length ? recordSheet(v || undefined) : itemSheet()),
+  day: (v) => (data.snapshots.some((s) => s.date === v) ? recordSheet(v) : recordSheet(undefined, v)),
+  month: (v) => {
+    showMonth(addMonths(`${ui.month}-01`, Number(v)).slice(0, 7));
+    view.querySelector<HTMLElement>(`[data-act=month][data-v="${v}"]:enabled`)?.focus({ preventScroll: true });
+  },
+  'month-to': (v) => showMonth(v),
   'record-past': () => recordSheet(undefined, addMonths(today(), -1)),
   goal: goalSheet,
   close: () => sheet.close(),
@@ -623,6 +660,11 @@ const actions: Record<string, (v: string) => void> = {
       replaceAll(empty(), '모든 데이터를 삭제했어요.');
   },
 };
+
+function showMonth(month: string) {
+  ui.month = month;
+  render();
+}
 
 function setUi(key: 'range' | 'basis' | 'horizon', v: string) {
   ui[key] = Number(v);
