@@ -1,0 +1,637 @@
+import './style.css';
+import { drawChart, type FuturePoint } from './chart';
+import { MIN_SPAN, MONTH, monthsTo, trend } from './forecast';
+import {
+  addMonths, axisWon, dateLong, duration, esc, fromDay, monthLong, today, toDay, won, wonShort,
+} from './format';
+import {
+  CATEGORIES, MAX_AMOUNT, empty, latest, netSeries, parseBackup, putSnapshot, removeItem, sampleData, serialize,
+  totals, valuesFor, within, type Data, type Item, type Kind, type Point,
+} from './model';
+import * as store from './store';
+
+const $ = <T extends Element>(s: string, root: ParentNode = document) => root.querySelector<T>(s)!;
+const view = $<HTMLElement>('#view');
+const tabs = $<HTMLElement>('#tabs');
+const sheet = $<HTMLDialogElement>('#sheet');
+const toastEl = $<HTMLElement>('#toast');
+
+type Tab = 'home' | 'records' | 'forecast' | 'settings';
+const loaded = store.load();
+let data: Data = loaded.data;
+const ui = { tab: 'home' as Tab, range: 6, basis: 12, horizon: 60 };
+
+const isIOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Mac/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+const isApp = matchMedia('(display-mode: standalone)').matches || (navigator as { standalone?: boolean }).standalone === true;
+
+/* ---------- 공통 ---------- */
+
+let toastTimer = 0;
+function toast(msg: string) {
+  // 열린 dialog는 항상 맨 위에 그려지므로 알림도 그 안에 넣어야 보인다
+  (sheet.open ? sheet : document.body).append(toastEl);
+  toastEl.textContent = msg;
+  toastEl.classList.add('on');
+  clearTimeout(toastTimer);
+  toastTimer = window.setTimeout(() => toastEl.classList.remove('on'), 3200);
+}
+
+function commit(next: Data): boolean {
+  try {
+    store.save(next);
+  } catch {
+    toast('저장하지 못했어요. 기기의 저장 공간을 확인해 주세요.');
+    return false;
+  }
+  data = next;
+  render();
+  return true;
+}
+
+const icon = (d: string) =>
+  `<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+const TABS: [Tab, string, string][] = [
+  ['home', '홈', '<path d="M4 11l8-7 8 7v8a1 1 0 0 1-1 1h-4v-6H9v6H5a1 1 0 0 1-1-1z"/>'],
+  ['records', '기록', '<path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"/>'],
+  ['forecast', '예측', '<path d="M3 18l6-6 4 3"/><path d="M15.5 12.5l1-1M18.5 9.5l1-1M21 7l.01-.01"/>'],
+  ['settings', '백업·설정', '<path d="M12 4v11M8 11l4 4 4-4M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/>'],
+];
+
+function delta(n: number, base?: number): string {
+  const [cls, mark, word] = n > 0 ? ['up', '▲', '증가'] : n < 0 ? ['down', '▼', '감소'] : ['', '', '변동 없음'];
+  if (!n) return `<span>${word}</span>`;
+  const pct = base && base > 0 ? ` (${((Math.abs(n) / base) * 100).toFixed(1)}%)` : '';
+  return `<span class="${cls}"><span aria-hidden="true">${mark}</span> ${wonShort(Math.abs(n))}${pct}<span class="sr"> ${word}</span></span>`;
+}
+
+function segment(name: string, options: [number, string][], value: number, label: string) {
+  return `<div class="segment" role="group" aria-label="${label}">${options
+    .map(([v, t]) => `<button data-act="${name}" data-v="${v}" aria-pressed="${v === value}">${t}</button>`)
+    .join('')}</div>`;
+}
+
+const pointTip = (p: Point) => `<b>${wonShort(p.v)}</b><span>${dateLong(fromDay(p.d))}</span>`;
+
+/* ---------- 홈 ---------- */
+
+function installNote() {
+  if (!isIOS || isApp) return '';
+  return `<aside class="note"><b>먼저 홈 화면에 추가하세요</b>
+    <p>공유 버튼에서 ‘홈 화면에 추가’를 누른 뒤, 홈 화면에서 열어 기록을 시작하세요. Safari에 적은 기록은 홈 화면 앱으로 옮겨지지 않아요.</p></aside>`;
+}
+
+const sampleNote = () =>
+  data.sample
+    ? `<aside class="note row"><p>예시 데이터를 보는 중이에요.</p><button class="link" data-act="clear-sample">비우고 시작</button></aside>`
+    : '';
+
+function banners() {
+  let h = installNote() + sampleNote();
+  if (!data.sample && data.snapshots.length >= 3) {
+    const at = store.backupAt();
+    const days = at ? toDay(today()) - toDay(at) : null;
+    if (days === null || days > 30)
+      h += `<aside class="note row"><p>${days === null ? '아직 백업한 적이 없어요.' : `마지막 백업이 ${days}일 전이에요.`}</p><button class="link" data-act="export">백업하기</button></aside>`;
+  }
+  return h;
+}
+
+function homeView() {
+  if (!data.items.length)
+    return `${installNote()}<section class="empty">
+      <h1>내 순자산을 한눈에</h1>
+      <p>통장, 주식, 집, 대출처럼 가진 돈과 갚을 돈을 하나씩 추가하세요. 순자산은 자동으로 계산돼요.</p>
+      <button class="primary" data-act="add">첫 항목 추가</button>
+      <button class="secondary" data-act="sample">예시 데이터로 둘러보기</button>
+      <button class="link" data-act="import">백업 파일에서 복원</button>
+      <p class="fine">입력한 내용은 이 기기에만 저장되고 외부로 전송되지 않아요.</p>
+    </section>`;
+
+  const last = latest(data);
+  const t = totals(data, last);
+  const pts = within(netSeries(data), ui.range || null);
+  const first = pts[0];
+  const change =
+    pts.length > 1
+      ? `<p class="change">${dateLong(fromDay(first.d))}보다 ${delta(t.net - first.v, first.v)}</p>`
+      : '<p class="change">한 번 더 기록하면 변화를 볼 수 있어요.</p>';
+  const tr = trend(within(netSeries(data), 12));
+  const teaser = tr
+    ? `<button class="teaser" data-act="tab" data-v="forecast"><span>이 추세라면 1년 뒤</span><b>${wonShort(t.net + tr.mid * MONTH * 12)}</b></button>`
+    : '';
+
+  return `${banners()}
+    <header class="hero"><h1>순자산</h1><p class="big">${won(t.net)}</p>${change}</header>
+    <div class="chart" id="chart"></div>
+    ${segment('range', [[3, '3개월'], [6, '6개월'], [12, '1년'], [0, '전체']], ui.range, '그래프 기간')}
+    ${teaser}
+    <button class="primary" data-act="record">잔액 기록하기</button>
+    ${group('asset', '자산', t.asset)}
+    ${group('debt', '부채', t.debt)}
+    <button class="secondary" data-act="add">항목 추가</button>`;
+}
+
+function group(kind: Kind, title: string, total: number) {
+  const items = data.items.filter((i) => i.kind === kind);
+  if (!items.length) return '';
+  const values = latest(data)?.values ?? {};
+  const cats = [...new Set(items.map((i) => i.category))]
+    .map((c) => {
+      const list = items.filter((i) => i.category === c).sort((a, b) => (values[b.id] ?? 0) - (values[a.id] ?? 0));
+      return { c, list, sum: list.reduce((s, i) => s + (values[i.id] ?? 0), 0) };
+    })
+    .sort((a, b) => b.sum - a.sum);
+  return `<section class="group ${kind}"><h2><span>${title}</span><span>${wonShort(total)}</span></h2>${cats
+    .map(({ c, list, sum }) => {
+      const pct = total ? (sum / total) * 100 : 0;
+      return `<div class="cat"><div class="cat-head"><h3>${esc(c)}</h3><span>${pct > 0 && pct < 1 ? '1% 미만' : Math.round(pct) + '%'}</span></div>
+        <div class="bar"><i style="width:${pct.toFixed(1)}%"></i></div>
+        ${list.map((i) => `<button class="item" data-act="edit" data-v="${i.id}"><span>${esc(i.name)}</span><b>${won(values[i.id] ?? 0)}</b></button>`).join('')}</div>`;
+    })
+    .join('')}</section>`;
+}
+
+/* ---------- 기록 ---------- */
+
+function recordsView() {
+  const series = netSeries(data);
+  const head = `<header class="page"><h1>기록</h1></header>`;
+  if (!series.length)
+    return `${head}<p class="lead">아직 기록이 없어요. 홈에서 항목을 추가하면 첫 기록이 만들어져요.</p>
+      <button class="primary" data-act="add">첫 항목 추가</button>`;
+  let year = '';
+  const list = data.snapshots
+    .map((s, i) => ({ s, i }))
+    .reverse()
+    .map(({ s, i }) => {
+      const y = s.date.slice(0, 4);
+      const h = y !== year ? `<h2 class="year">${y}년</h2>` : '';
+      year = y;
+      const v = series[i].v;
+      return `${h}<button class="item record" data-act="record" data-v="${s.date}"><span>${+s.date.slice(5, 7)}월 ${+s.date.slice(8)}일</span>
+        <span class="num"><b>${won(v)}</b><small>${i ? delta(v - series[i - 1].v) : '첫 기록'}</small></span></button>`;
+    })
+    .join('');
+  return `${head}<p class="lead">날짜를 누르면 그날의 잔액을 고칠 수 있어요. 지난 날짜의 잔액을 추가하면 추세가 더 정확해져요.</p>
+    <button class="primary" data-act="record">잔액 기록하기</button>${list}`;
+}
+
+/* ---------- 예측 ---------- */
+
+function forecastData() {
+  const past = within(netSeries(data), ui.basis || null);
+  const tr = trend(past);
+  if (!tr) return null;
+  const last = past[past.length - 1];
+  const start = fromDay(last.d);
+  const step = Math.max(1, Math.round(ui.horizon / 60));
+  const at = (m: number): FuturePoint => {
+    const d = toDay(addMonths(start, m));
+    const dt = d - last.d;
+    return { d, v: last.v + tr.mid * dt, lo: last.v + tr.low * dt, hi: last.v + tr.high * dt };
+  };
+  const future = [];
+  for (let m = 0; m < ui.horizon; m += step) future.push(at(m));
+  future.push(at(ui.horizon));
+  return { past, tr, last, start, future, at };
+}
+
+function forecastView() {
+  const f = forecastData();
+  const head = `<header class="page"><h1>예측</h1></header>${sampleNote()}`;
+  if (!f) {
+    return `${head}<p class="lead">${MIN_SPAN}일 이상 간격을 둔 기록이 두 개 필요해요. 지난달 잔액을 추가하면 지금 바로 예측할 수 있어요.</p>
+      ${data.items.length ? '<button class="primary" data-act="record-past">지난달 잔액 추가</button>' : '<button class="primary" data-act="add">첫 항목 추가</button>'}`;
+  }
+  const { tr, last, at } = f;
+  const end = at(ui.horizon);
+  const monthly = tr.mid * MONTH;
+  const spanText = duration(tr.span / MONTH);
+  const marks = { 12: [3, 6, 9, 12], 36: [12, 24, 36], 60: [12, 24, 36, 48, 60], 120: [12, 36, 60, 84, 120] }[ui.horizon]!;
+  const short = tr.span * 2 < ui.horizon * MONTH;
+
+  let goal = `<p>목표 금액을 정하면 도달 시점을 알려드려요.</p>`;
+  if (data.goal) {
+    const m = monthsTo(data.goal, last.v, tr.mid);
+    const fast = monthsTo(data.goal, last.v, tr.high);
+    const slow = monthsTo(data.goal, last.v, tr.low);
+    const when = (x: number) => monthLong(addMonths(f.start, Math.round(x)));
+    const far = (x: number | null) => x === null || x > 600;
+    if (m === 0) goal = `<p class="answer">목표를 이미 달성했어요.</p>`;
+    else if (m === null) goal = `<p class="answer">지금 추세로는 목표에 닿지 않아요.</p><p>목표까지 ${wonShort(data.goal - last.v)} 남았어요.</p>`;
+    else
+      goal = `<p class="answer">${far(m) ? '도달까지 50년 넘게 걸려요' : `${when(m)}에 도달해요`}</p>
+        <p>${far(m) ? '' : `앞으로 ${duration(m)} 걸리고, `}${wonShort(data.goal - last.v)} 남았어요.${
+          tr.hasRange && !far(m) && !far(fast) ? ` 빠르면 ${when(fast!)}, ${far(slow) ? '느리면 50년 넘게 걸리거나 닿지 않을 수 있어요.' : `느리면 ${when(slow!)}이에요.`}` : ''
+        }</p>`;
+  }
+
+  return `${head}
+    <div class="hero forecast"><p class="sub">${monthLong(fromDay(end.d))} 예상 순자산</p><p class="big">${wonShort(end.v)}</p>
+      <p class="change">매달 평균 ${delta(monthly)}</p></div>
+    ${segment('horizon', [[12, '1년 뒤'], [36, '3년 뒤'], [60, '5년 뒤'], [120, '10년 뒤']], ui.horizon, '예측 시점')}
+    <div class="chart" id="chart"></div>
+    <p class="legend"><span><i class="k-line"></i>실제</span><span><i class="k-dash"></i>예측</span>${tr.hasRange ? '<span><i class="k-band"></i>예상 범위</span>' : ''}</p>
+    ${short ? `<p class="caution">기록이 ${spanText}치라서 먼 미래일수록 실제와 많이 다를 수 있어요.</p>` : ''}
+    <section class="group"><h2><span>목표</span><button class="link" data-act="goal">${data.goal ? wonShort(data.goal) + ' 변경' : '목표 정하기'}</button></h2>
+      <div class="goal-text">${goal}</div></section>
+    <section class="group"><h2><span>시점별 예상</span></h2>
+      <table><thead><tr><th>시점</th><th>예상</th><th>범위</th></tr></thead><tbody>${marks
+        .map((m) => {
+          const p = at(m);
+          return `<tr><th scope="row">${m % 12 ? m + '개월' : m / 12 + '년'} 뒤</th><td><b>${axisShort(p.v)}</b></td><td>${tr.hasRange ? `${axisShort(p.lo)} ~ ${axisShort(p.hi)}` : '–'}</td></tr>`;
+        })
+        .join('')}</tbody></table></section>
+    <section class="group"><h2><span>추세 계산 기준</span></h2>
+      ${segment('basis', [[3, '최근 3개월'], [6, '6개월'], [12, '1년'], [0, '전체']], ui.basis, '추세 계산 기준 기간')}
+      <p class="fine">기록 ${f.past.length}개(${spanText})의 변화 속도 중 중간값이 앞으로도 이어진다고 가정해요. 갑자기 튄 기록의 영향은 줄여요. ${tr.hasRange ? '예상 범위는 한 달 단위로 봤을 때 느렸던 때(하위 25%)와 빨랐던 때(상위 25%)의 속도가 계속될 경우예요.' : '석 달 이상 기록이 쌓이면 예상 범위도 보여드려요.'} 투자 수익률이나 물가는 따로 반영하지 않아요.</p></section>`;
+}
+
+const axisShort = (n: number) => axisWon(Math.round(n / 10_000) * 10_000) + (Math.abs(n) < 5000 ? '원' : '');
+
+/* ---------- 백업·설정 ---------- */
+
+function settingsView() {
+  const at = store.backupAt();
+  return `<header class="page"><h1>백업·설정</h1></header>
+    <section class="group"><h2><span>백업</span></h2>
+      <p>${at ? `마지막 백업: ${dateLong(at)}` : '아직 백업한 적이 없어요.'}</p>
+      <p>기록은 이 기기에만 있어요. 기기를 바꾸거나 앱을 지우면 사라지니, 백업 파일을 iCloud Drive 같은 곳에 보관하세요. 파일은 암호화되지 않으니 공유에 주의하세요.</p>
+      <button class="primary" data-act="export" ${data.items.length ? '' : 'disabled'}>백업 파일 저장</button>
+      <button class="secondary" data-act="import">백업에서 복원</button>
+      ${store.readUndo() ? '<button class="link" data-act="undo">복원·삭제하기 전으로 되돌리기</button>' : ''}</section>
+    ${
+      isApp
+        ? ''
+        : `<section class="group"><h2><span>아이폰 홈 화면에 추가</span></h2>
+      <ol><li>Safari에서 이 페이지를 여세요.</li><li>공유 버튼을 누르세요.</li><li>‘홈 화면에 추가’를 선택하세요.</li></ol></section>`
+    }
+    <section class="group"><h2><span>데이터</span></h2>
+      <p>항목 ${data.items.length}개, 기록 ${data.snapshots.length}개가 저장돼 있어요.</p>
+      <button class="link danger" data-act="wipe" ${data.items.length ? '' : 'disabled'}>모든 데이터 삭제</button></section>`;
+}
+
+/* ---------- 렌더 ---------- */
+
+function render() {
+  view.innerHTML = { home: homeView, records: recordsView, forecast: forecastView, settings: settingsView }[ui.tab]();
+  tabs.innerHTML = TABS.map(
+    ([id, label, d]) =>
+      `<button data-act="tab" data-v="${id}" ${ui.tab === id ? 'aria-current="page"' : ''}>${icon(d)}<span>${label}</span></button>`,
+  ).join('');
+  paintChart();
+}
+
+function paintChart() {
+  const el = document.querySelector<HTMLElement>('#chart');
+  if (!el) return;
+  if (ui.tab === 'home') {
+    const past = within(netSeries(data), ui.range || null);
+    const l = past[past.length - 1];
+    drawChart(el, { past, label: `순자산 추세 그래프. 최근 값 ${wonShort(l.v)}`, tooltip: pointTip });
+  } else {
+    const f = forecastData()!;
+    const end = f.future[f.future.length - 1];
+    drawChart(el, {
+      past: f.past,
+      future: f.future,
+      goal: data.goal,
+      label: `순자산 예측 그래프. ${monthLong(fromDay(end.d))} 예상 ${wonShort(end.v)}`,
+      tooltip: (p) =>
+        'lo' in p
+          ? `<b>예상 ${wonShort(p.v)}</b><span>${monthLong(fromDay(p.d))}${f.tr.hasRange ? `, ${axisShort(p.lo)} ~ ${axisShort(p.hi)}` : ''}</span>`
+          : pointTip(p),
+    });
+  }
+}
+
+/* ---------- 시트 ---------- */
+
+function openSheet(html: string) {
+  sheet.onclose = null;
+  document.body.append(toastEl);
+  sheet.innerHTML = html;
+  if (!sheet.open) sheet.showModal();
+  sheet.scrollTop = 0;
+}
+
+const amountField = (name: string, label: string, value: number | null, extra = '') => `<label class="field amount">
+  <span>${label}</span><input name="${name}" inputmode="numeric" autocomplete="off" placeholder="0" value="${value === null ? '' : value.toLocaleString('ko-KR')}" ${extra}/>
+  <small>${value ? wonShort(value) : ''}</small></label>`;
+const readAmount = (i: HTMLInputElement) => Number(i.value.replace(/\D/g, '')) || 0;
+
+const sheetHead = (title: string) =>
+  `<header><h2>${title}</h2><button type="button" class="close" data-act="close" aria-label="닫기">${icon('<path d="M6 6l12 12M18 6L6 18"/>')}</button></header>`;
+
+function confirmSheet(title: string, body: string, action: string, danger = false): Promise<boolean> {
+  return new Promise((resolve) => {
+    openSheet(`<form>${sheetHead(esc(title))}<p>${esc(body)}</p>
+      <button class="primary ${danger ? 'danger' : ''}">${esc(action)}</button><button type="button" class="secondary" data-act="close">취소</button></form>`);
+    let ok = false;
+    sheet.onclose = () => resolve(ok);
+    $<HTMLFormElement>('form', sheet).onsubmit = (e) => {
+      e.preventDefault();
+      ok = true;
+      sheet.close();
+    };
+  });
+}
+
+function itemSheet(item?: Item) {
+  const kind = item?.kind ?? 'asset';
+  const value = item ? (latest(data)?.values[item.id] ?? 0) : null;
+  const options = (k: Kind, sel?: string) => {
+    const list = sel && !CATEGORIES[k].includes(sel) ? [sel, ...CATEGORIES[k]] : CATEGORIES[k];
+    return list.map((c) => `<option ${c === sel ? 'selected' : ''}>${esc(c)}</option>`).join('');
+  };
+  openSheet(`<form>${sheetHead(item ? '항목 수정' : '항목 추가')}
+    <div class="segment" role="radiogroup" aria-label="종류">
+      <label><input type="radio" name="kind" value="asset" ${kind === 'asset' ? 'checked' : ''}/><span>자산</span></label>
+      <label><input type="radio" name="kind" value="debt" ${kind === 'debt' ? 'checked' : ''}/><span>부채</span></label></div>
+    <label class="field"><span>분류</span><select name="category">${options(kind, item?.category)}</select></label>
+    <label class="field"><span>이름</span><input name="name" maxlength="30" autocomplete="off" placeholder="${kind === 'asset' ? '예: 월급 통장' : '예: 전세자금대출'}" value="${esc(item?.name ?? '')}"/></label>
+    ${amountField('amount', '현재 잔액', value)}
+    ${
+      !item && data.snapshots.length
+        ? `<label class="check"><input type="checkbox" name="backfill"/><span>지난 기록에도 같은 금액 넣기<small>전부터 있던 항목이면 켜세요. 끄면 오늘 순자산이 갑자기 변한 것처럼 보여요.</small></span></label>`
+        : ''
+    }
+    <button class="primary">${item ? '저장' : '추가'}</button>
+    ${item ? '<button type="button" class="link danger" data-act="delete-item">항목 삭제</button>' : ''}</form>`);
+  const form = $<HTMLFormElement>('form', sheet);
+  const el = (n: string) => form.elements.namedItem(n) as HTMLInputElement;
+  const getKind = () => $<HTMLInputElement>('[name=kind]:checked', form).value as Kind;
+  form.onchange = (e) => {
+    if ((e.target as HTMLInputElement).name !== 'kind') return;
+    el('category').innerHTML = options(getKind());
+    el('name').placeholder = getKind() === 'asset' ? '예: 월급 통장' : '예: 전세자금대출';
+  };
+  form.onsubmit = (e) => {
+    e.preventDefault();
+    const category = el('category').value;
+    const next: Item = {
+      id: item?.id ?? newId(),
+      name: el('name').value.trim() || category,
+      kind: getKind(),
+      category,
+    };
+    const amount = readAmount(el('amount'));
+    let d: Data = {
+      ...data,
+      items: item ? data.items.map((i) => (i.id === item.id ? next : i)) : [...data.items, next],
+    };
+    if (!item && el('backfill')?.checked)
+      d = { ...d, snapshots: d.snapshots.map((s) => ({ ...s, values: { ...s.values, [next.id]: amount } })) };
+    // 이름만 고쳤다면 새 기록을 만들지 않는다
+    if (!item || amount !== value) d = putSnapshot(d, recordDate(), { ...latest(d)?.values, [next.id]: amount });
+    if (commit(d)) {
+      sheet.close();
+      toast(item ? '저장했어요.' : `${next.name} 항목을 추가했어요.`);
+      askPersist();
+    }
+  };
+  const del = form.querySelector<HTMLElement>('[data-act=delete-item]');
+  if (del && item)
+    del.onclick = async () => {
+      if (
+        (await confirmSheet(`‘${item.name}’ 항목을 삭제할까요?`, '지난 기록에서도 빠져서 과거 순자산이 달라져요. 해지했거나 다 갚은 항목이라면 잔액을 0원으로 바꾸세요.', '항목 삭제', true)) &&
+        commit(removeItem(data, item.id))
+      )
+        toast('항목을 삭제했어요.');
+    };
+}
+
+/** 시간대가 바뀌어도 가장 최근 기록보다 이전 날짜에 저장되지 않게 한다. */
+function recordDate() {
+  const t = today();
+  const l = latest(data)?.date;
+  return l && l > t ? l : t;
+}
+const newId = () => Date.now().toString(36) + '-' + crypto.getRandomValues(new Uint32Array(2)).join('-');
+
+function recordSheet(editDate?: string, startDate = recordDate()) {
+  const fields = (date: string) => {
+    const v = valuesFor(data, date);
+    return (['asset', 'debt'] as Kind[])
+      .map((k) => {
+        const items = data.items.filter((i) => i.kind === k);
+        return items.length
+          ? `<fieldset><legend>${k === 'asset' ? '자산' : '부채'}</legend>${items.map((i) => amountField(i.id, esc(i.name), v[i.id] ?? 0)).join('')}</fieldset>`
+          : '';
+      })
+      .join('');
+  };
+  const date0 = editDate ?? startDate;
+  openSheet(`<form class="record-form">${sheetHead(editDate ? dateLong(editDate) : '잔액 기록')}
+    ${editDate ? '' : `<label class="field"><span>날짜</span><input type="date" name="@date" required max="${recordDate()}" value="${date0}"/></label><p class="fine" id="hint"></p>`}
+    <div id="fields">${fields(date0)}</div>
+    <div class="save"><p>순자산 <b id="net"></b></p><button class="primary">저장</button></div>
+    ${editDate ? '<button type="button" class="link danger" data-act="delete-record">이 기록 삭제</button>' : ''}</form>`);
+  const form = $<HTMLFormElement>('form', sheet);
+  const dateEl = form.querySelector<HTMLInputElement>('[type=date]');
+  const getDate = () => editDate ?? dateEl!.value;
+  const values = () =>
+    Object.fromEntries([...form.querySelectorAll<HTMLInputElement>('#fields input')].map((i) => [i.name, readAmount(i)]));
+  const refresh = () => {
+    $('#net', form).textContent = won(totals(data, { date: '', values: values() }).net);
+    if (dateEl)
+      $('#hint', form).textContent = data.snapshots.some((s) => s.date === getDate())
+        ? '이 날짜의 기록이 있어서 저장하면 덮어써요.'
+        : '바뀐 금액만 고치세요. 나머지는 가까운 기록에서 가져왔어요.';
+  };
+  let dirty = false;
+  form.oninput = (e) => {
+    if (e.target === dateEl) {
+      if (!dirty && dateEl!.value) $('#fields', form).innerHTML = fields(dateEl!.value);
+    } else dirty = true;
+    refresh();
+  };
+  form.onsubmit = (e) => {
+    e.preventDefault();
+    if (commit(putSnapshot(data, getDate(), values()))) {
+      sheet.close();
+      toast(`${dateLong(getDate())} 잔액을 저장했어요.`);
+      askPersist();
+    }
+  };
+  const del = form.querySelector<HTMLElement>('[data-act=delete-record]');
+  if (del)
+    del.onclick = async () => {
+      if (
+        (await confirmSheet('이 기록을 삭제할까요?', `${dateLong(editDate!)}의 잔액이 모두 지워져요.`, '기록 삭제', true)) &&
+        commit({ ...data, snapshots: data.snapshots.filter((s) => s.date !== editDate) })
+      )
+        toast('기록을 삭제했어요.');
+    };
+  refresh();
+}
+
+function goalSheet() {
+  openSheet(`<form>${sheetHead('목표 순자산')}${amountField('goal', '목표 금액', data.goal)}
+    <button class="primary">저장</button>${data.goal ? '<button type="button" class="link danger" data-act="delete-goal">목표 삭제</button>' : ''}</form>`);
+  const form = $<HTMLFormElement>('form', sheet);
+  form.onsubmit = (e) => {
+    e.preventDefault();
+    if (commit({ ...data, goal: readAmount(form.elements.namedItem('goal') as HTMLInputElement) || null })) sheet.close();
+  };
+  const del = form.querySelector<HTMLElement>('[data-act=delete-goal]');
+  if (del) del.onclick = () => commit({ ...data, goal: null }) && sheet.close();
+}
+
+/* ---------- 백업 ---------- */
+
+async function exportBackup() {
+  const name = `순자산-백업-${today()}.json`;
+  const file = new File([serialize(data)], name, { type: 'application/json' });
+  // 홈 화면 앱에서는 다운로드가 안 될 수 있어 iOS는 공유 시트(‘파일에 저장’)를 쓴다.
+  if (isIOS && navigator.canShare?.({ files: [file] })) {
+    try {
+      await navigator.share({ files: [file] });
+    } catch (e) {
+      if ((e as Error).name !== 'AbortError') toast('백업 파일을 내보내지 못했어요. 다시 시도해 주세요.');
+      return;
+    }
+  } else {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(file);
+    a.download = name;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 60_000);
+  }
+  if (!data.sample) store.setBackupAt(today());
+  render();
+  toast('백업 파일을 내보냈어요.');
+}
+
+function importBackup() {
+  const input = document.createElement('input');
+  input.type = 'file';
+  input.accept = '.json,application/json';
+  input.onchange = async () => {
+    const file = input.files?.[0];
+    if (!file) return;
+    let next: Data;
+    try {
+      next = parseBackup(await file.text());
+    } catch (e) {
+      toast((e as Error).message);
+      return;
+    }
+    const l = latest(next);
+    const summary = `항목 ${next.items.length}개, 기록 ${next.snapshots.length}개${l ? `, 마지막 기록 ${dateLong(l.date)} 순자산 ${wonShort(totals(next, l).net)}` : ''}.`;
+    const warn = data.items.length ? ' 지금 기록은 이 백업으로 바뀌어요.' : '';
+    if (await confirmSheet('이 백업을 복원할까요?', summary + warn, '복원')) replaceAll(next, '백업을 복원했어요.');
+  };
+  input.click();
+}
+
+/** 전체를 바꾸기 전에 되돌릴 수 있도록 현재 데이터를 남긴다. */
+function replaceAll(next: Data, msg: string) {
+  try {
+    if (data.items.length && !data.sample) store.keepUndo(data);
+  } catch {
+    toast('저장 공간이 부족해 중단했어요. 지금 기록은 그대로예요.');
+    return;
+  }
+  if (commit(next)) toast(msg);
+}
+
+let asked = false;
+function askPersist() {
+  if (asked || !navigator.storage?.persist) return;
+  asked = true;
+  navigator.storage.persist().catch(() => {});
+}
+
+/* ---------- 이벤트 ---------- */
+
+const actions: Record<string, (v: string) => void> = {
+  tab: (v) => {
+    ui.tab = v as Tab;
+    render();
+    scrollTo(0, 0);
+  },
+  range: (v) => setUi('range', v),
+  basis: (v) => setUi('basis', v),
+  horizon: (v) => setUi('horizon', v),
+  add: () => itemSheet(),
+  edit: (v) => itemSheet(data.items.find((i) => i.id === v)),
+  record: (v) => (data.items.length ? recordSheet(v || undefined) : itemSheet()),
+  'record-past': () => recordSheet(undefined, addMonths(today(), -1)),
+  goal: goalSheet,
+  close: () => sheet.close(),
+  sample: () => commit(sampleData(today())),
+  'clear-sample': () => {
+    commit(empty());
+    actions.tab('home');
+  },
+  export: () => void exportBackup(),
+  import: importBackup,
+  undo: async () => {
+    const prev = store.readUndo();
+    if (prev && (await confirmSheet('이전 데이터로 되돌릴까요?', `항목 ${prev.items.length}개, 기록 ${prev.snapshots.length}개로 돌아가요. 지금 기록은 바뀌어요.`, '되돌리기')) && commit(prev)) {
+      store.clearUndo();
+      render();
+      toast('되돌렸어요.');
+    }
+  },
+  wipe: async () => {
+    if (await confirmSheet('모든 데이터를 삭제할까요?', '항목과 기록, 목표가 모두 지워져요. 먼저 백업 파일을 저장해 두는 걸 권해요.', '모두 삭제', true))
+      replaceAll(empty(), '모든 데이터를 삭제했어요.');
+  },
+};
+
+function setUi(key: 'range' | 'basis' | 'horizon', v: string) {
+  ui[key] = Number(v);
+  render();
+  $<HTMLElement>(`[data-act=${key}][data-v="${v}"]`).focus({ preventScroll: true });
+}
+
+document.addEventListener('click', (e) => {
+  // 바깥쪽을 누르면 닫되, 여러 값을 입력하는 기록 시트는 실수로 닫히지 않게 한다
+  if (e.target === sheet) {
+    if (!sheet.querySelector('.record-form')) sheet.close();
+    return;
+  }
+  const b = (e.target as Element).closest<HTMLElement>('[data-act]');
+  if (b) actions[b.dataset.act!]?.(b.dataset.v ?? '');
+});
+
+// 금액 입력: 쉼표를 넣고 커서 위치를 유지한다
+sheet.addEventListener(
+  'input',
+  (e) => {
+    const i = e.target as HTMLInputElement;
+    if (!i.matches('.amount input')) return;
+    const right = i.value.slice(i.selectionStart ?? i.value.length).replace(/\D/g, '').length;
+    const n = Math.min(readAmount(i), MAX_AMOUNT);
+    i.value = /\d/.test(i.value) ? n.toLocaleString('ko-KR') : '';
+    let pos = i.value.length;
+    for (let c = 0; pos > 0 && c < right; pos--) if (/\d/.test(i.value[pos - 1])) c++;
+    i.setSelectionRange(pos, pos);
+    i.nextElementSibling!.textContent = n ? wonShort(n) : '';
+  },
+  true,
+);
+// 0원은 바로 새 금액을 칠 수 있게 비운다
+sheet.addEventListener('focusin', (e) => {
+  const i = e.target as HTMLInputElement;
+  if (i.matches('.amount input') && i.value === '0') i.value = '';
+});
+
+// 다른 탭에서 바꾼 내용을 반영한다
+addEventListener('storage', (e) => {
+  if (!store.isDataKey(e.key)) return;
+  data = store.load().data;
+  if (sheet.open) sheet.close();
+  render();
+});
+let width = innerWidth;
+addEventListener('resize', () => {
+  if (innerWidth !== width) paintChart();
+  width = innerWidth;
+});
+
+render();
+if (loaded.damaged) toast('저장된 데이터를 읽지 못했어요. 백업에서 복원해 주세요.');
+if (import.meta.env.PROD && 'serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(() => {});
