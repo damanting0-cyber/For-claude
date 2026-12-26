@@ -11,14 +11,6 @@ export interface ChartOptions {
   goal?: number | null;
   label: string;
   tooltip: (p: Point | FuturePoint) => string;
-  /** 홈 그래프: 값 읽기 대신 누르면 날짜 선택, 길게 누르면 편집, 좌우로 밀면 기간 이동 */
-  select?: {
-    domain?: [number, number];
-    selected: number | null;
-    onTap: (day: number) => void;
-    onHold: (day: number) => void;
-    onSwipe: (dir: 1 | -1) => void;
-  };
 }
 
 function niceTicks(min: number, max: number): number[] {
@@ -55,7 +47,6 @@ export function drawChart(el: HTMLElement, o: ChartOptions) {
   const pad = { l: 20, r: 60, t: 44, b: 26 };
   const future = o.future ?? [];
   const all: (Point | FuturePoint)[] = [...o.past, ...future.slice(1)];
-  const sel = o.select;
   const last = o.past[o.past.length - 1];
 
   const vals = [...o.past.map((p) => p.v), ...future.flatMap((p) => [p.lo, p.hi])];
@@ -70,12 +61,8 @@ export function drawChart(el: HTMLElement, o: ChartOptions) {
   const ticks = niceTicks(min, max);
   const y0 = ticks[0];
   const y1 = ticks[ticks.length - 1];
-  let d0 = sel?.domain?.[0] ?? all[0].d;
-  let d1 = sel?.domain?.[1] ?? all[all.length - 1].d;
-  if (d1 <= d0) {
-    d0 -= 1;
-    d1 += 1;
-  }
+  const d0 = all[0].d;
+  const d1 = Math.max(all[all.length - 1].d, d0 + 1);
   const x = (d: number) => pad.l + ((d - d0) / (d1 - d0)) * (W - pad.l - pad.r);
   const y = (v: number) => H - pad.b - ((v - y0) / (y1 - y0)) * (H - pad.t - pad.b);
   const path = (ps: { d: number; v: number }[]) =>
@@ -115,19 +102,10 @@ export function drawChart(el: HTMLElement, o: ChartOptions) {
     else gap += path([a, b]);
   }
   body += `<path class="line gap" d="${gap}"/><path class="line" d="${solid}"/>`;
-  if (sel) {
-    // 기록한 날만 점을 찍는다
-    const r = o.past.length <= 45 ? 3 : o.past.length <= 120 ? 2 : 1.3;
-    body += o.past.map((p) => `<circle class="pt" r="${r}" cx="${x(p.d)}" cy="${y(p.v)}"/>`).join('');
-    const s = o.past.find((p) => p.d === sel.selected);
-    if (s)
-      body += `<line class="pick" x1="${x(s.d)}" x2="${x(s.d)}" y1="${pad.t - 6}" y2="${H - pad.b}"/><circle class="dot" r="6" cx="${x(s.d)}" cy="${y(s.v)}"/>`;
-  } else {
-    body += `<circle class="dot" r="4.5" cx="${x(last.d)}" cy="${y(last.v)}"/>`;
-  }
+  body += `<circle class="dot" r="4.5" cx="${x(last.d)}" cy="${y(last.v)}"/>`;
 
   el.innerHTML =
-    `<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="${o.label}">${grid}${xt}<g class="plot">${body}</g>` +
+    `<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="${o.label}">${grid}${xt}${body}` +
     `<g class="cursor" hidden><line y1="${pad.t - 6}" y2="${H - pad.b}"/><circle class="dot" r="5"/></g></svg>` +
     `<div class="tip" hidden></div>`;
   el.tabIndex = 0;
@@ -166,7 +144,6 @@ export function drawChart(el: HTMLElement, o: ChartOptions) {
     show(best);
   };
   // 다시 그릴 때 리스너가 쌓이지 않도록 on* 속성을 쓴다.
-  if (sel) return homeGestures(el, o.past, x, sel);
   el.onpointerdown = at;
   el.onpointermove = at;
   el.onpointerleave = hide;
@@ -176,63 +153,6 @@ export function drawChart(el: HTMLElement, o: ChartOptions) {
     if (e.key === 'ArrowLeft') show(idx < 0 ? all.length - 1 : idx - 1);
     else if (e.key === 'ArrowRight') show(idx < 0 ? 0 : idx + 1);
     else if (e.key === 'Escape') hide();
-    else return;
-    e.preventDefault();
-  };
-}
-
-function homeGestures(el: HTMLElement, pts: Point[], x: (d: number) => number, sel: NonNullable<ChartOptions['select']>) {
-  const plot = el.querySelector<SVGGElement>('.plot')!;
-  const nearest = (clientX: number) => {
-    const px = clientX - el.getBoundingClientRect().left;
-    return pts.reduce((a, b) => (Math.abs(x(b.d) - px) < Math.abs(x(a.d) - px) ? b : a)).d;
-  };
-  el.onpointermove = el.onpointerup = el.onpointerleave = el.onpointercancel = el.onblur = null;
-  el.oncontextmenu = (e) => e.preventDefault();
-  el.onpointerdown = (e) => {
-    if (!e.isPrimary || e.button > 0) return;
-    const x0 = e.clientX;
-    const y0 = e.clientY;
-    let mode: 'press' | 'swipe' | 'none' = 'press';
-    const hold = window.setTimeout(() => {
-      if (mode !== 'press' || !pts.length) return;
-      end();
-      sel.onHold(nearest(x0));
-    }, 500);
-    const end = () => {
-      mode = 'none';
-      clearTimeout(hold);
-      el.onpointermove = el.onpointerup = el.onpointercancel = null;
-      plot.style.transform = '';
-    };
-    el.onpointermove = (m) => {
-      const dx = m.clientX - x0;
-      const dy = m.clientY - y0;
-      if (mode === 'press' && Math.hypot(dx, dy) > 8) {
-        if (Math.abs(dy) >= Math.abs(dx)) return end(); // 세로는 스크롤
-        mode = 'swipe';
-        clearTimeout(hold);
-        el.setPointerCapture(m.pointerId);
-      }
-      if (mode === 'swipe') plot.style.transform = `translateX(${dx}px)`;
-    };
-    el.onpointerup = (u) => {
-      const was = mode;
-      const dx = u.clientX - x0;
-      end();
-      if (was === 'press' && pts.length) sel.onTap(nearest(u.clientX));
-      else if (was === 'swipe' && Math.abs(dx) > 40) sel.onSwipe(dx > 0 ? -1 : 1);
-    };
-    el.onpointercancel = end;
-  };
-  el.onkeydown = (e) => {
-    const i = pts.findIndex((p) => p.d === sel.selected);
-    const to = e.key === 'ArrowLeft' ? (i < 0 ? pts.length - 1 : Math.max(0, i - 1))
-      : e.key === 'ArrowRight' ? (i < 0 ? 0 : Math.min(pts.length - 1, i + 1)) : -1;
-    if (to >= 0 && pts[to]) { if (to !== i) sel.onTap(pts[to].d); }
-    else if (e.key === 'Enter' && i >= 0) sel.onHold(pts[i].d);
-    else if (e.key === 'PageUp') sel.onSwipe(-1);
-    else if (e.key === 'PageDown') sel.onSwipe(1);
     else return;
     e.preventDefault();
   };

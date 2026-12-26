@@ -30,19 +30,9 @@ function precache(): Plugin {
   };
 }
 
-/** 새 버전인지 비교하고 화면에 보여 줄 빌드 시각(한국 시간) */
-function buildStamp(): Plugin {
-  const at = new Date().toLocaleString('sv-SE', { timeZone: 'Asia/Seoul' }).slice(0, 16).replaceAll('-', '.');
-  return {
-    name: 'build-stamp',
-    apply: 'build',
-    transformIndexHtml: () => [{ tag: 'meta', attrs: { name: 'build', content: at }, injectTo: 'head' }],
-  };
-}
-
 export default defineConfig({
   base: './', // 하위 경로(GitHub Pages 등) 어디에 올려도 동작
   // GitHub Pages가 브랜치에서 바로 읽을 수 있는 폴더
   build: { outDir: 'docs', assetsInlineLimit: 0, target: ['es2021', 'safari15.4'] },
-  plugins: [buildStamp(), precache()],
+  plugins: [precache()],
 });

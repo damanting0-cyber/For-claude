@@ -99,7 +99,7 @@ describe('백업 코드', () => {
     goal: x.goal,
     sample: !!x.sample,
     items: x.items.map(({ id: _, ...i }) => i),
-    rows: x.snapshots.map((s) => [s.date, ...x.items.map((i) => s.values[i.id] ?? null)]),
+    rows: x.snapshots.map((s) => [s.date, ...x.items.map((i) => s.values[i.id] ?? 0)]),
   });
   const round = (x: typeof d) => expect(view(decodeBackup(encodeBackup(x)))).toEqual(view(x));
 
