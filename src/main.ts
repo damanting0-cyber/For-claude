@@ -10,6 +10,7 @@ import {
 } from './model';
 import * as store from './store';
 import { decodeBackup, encodeBackup } from './codec';
+import { fontNames, loadSavedFont, removeFont, useFontFiles } from './font';
 
 const $ = <T extends Element>(s: string, root: ParentNode = document) => root.querySelector<T>(s)!;
 const view = $<HTMLElement>('#view');
@@ -268,6 +269,10 @@ function settingsView() {
         : `<section class="group"><h2><span>아이폰 홈 화면에 추가</span></h2>
       <ol><li>Safari에서 이 페이지를 여세요.</li><li>공유 버튼을 누르세요.</li><li>‘홈 화면에 추가’를 선택하세요.</li></ol></section>`
     }
+    <section class="group"><h2><span>숫자 글꼴</span></h2>
+      <p>${fontNames.length ? `${esc(fontNames.join(', '))} 적용 중` : '리틱체 같은 글꼴 파일을 고르면 숫자에 적용해요. 파일은 이 기기에만 저장돼요.'}</p>
+      <button class="secondary" data-act="font">글꼴 파일 선택</button>
+      ${fontNames.length ? '<button class="link" data-act="font-reset">기본 글꼴로 되돌리기</button>' : ''}</section>
     <section class="group"><h2><span>데이터</span></h2>
       <p>항목 ${data.items.length}개, 기록 ${data.snapshots.length}개가 저장돼 있어요.</p>
       <button class="link danger" data-act="wipe" ${data.items.length ? '' : 'disabled'}>모든 데이터 삭제</button></section>`;
@@ -281,7 +286,35 @@ function render() {
     ([id, label, d]) =>
       `<button data-act="tab" data-v="${id}" ${ui.tab === id ? 'aria-current="page"' : ''}>${icon(d)}<span>${label}</span></button>`,
   ).join('');
+  fitBig();
   paintChart();
+}
+
+/** 폭이 넓은 숫자 글꼴에서도 큰 금액이 한 줄에 들어오게 줄인다. */
+function fitBig() {
+  const el = view.querySelector<HTMLElement>('.big');
+  if (!el) return;
+  el.style.fontSize = '';
+  const over = el.scrollWidth / el.clientWidth;
+  if (over > 1) el.style.fontSize = `${Math.floor((parseFloat(getComputedStyle(el).fontSize) / over) * 10) / 10}px`;
+}
+
+function pickFont() {
+  const input = document.createElement('input');
+  input.type = 'file';
+  input.multiple = true;
+  input.accept = '.ttf,.otf,.woff,.woff2';
+  input.onchange = async () => {
+    if (!input.files?.length) return;
+    try {
+      await useFontFiles([...input.files]);
+      render();
+      toast('숫자 글꼴을 적용했어요.');
+    } catch (e) {
+      toast((e as Error).message || '글꼴을 저장하지 못했어요.');
+    }
+  };
+  input.click();
 }
 
 function paintChart() {
@@ -607,6 +640,8 @@ const actions: Record<string, (v: string) => void> = {
     actions.tab('home');
   },
   copy: copyBackup,
+  font: pickFont,
+  'font-reset': () => void removeFont().then(() => { render(); toast('기본 글꼴로 되돌렸어요.'); }),
   restore: restoreSheet,
   export: () => void exportBackup(),
   import: importBackup,
@@ -671,10 +706,14 @@ addEventListener('storage', (e) => {
 });
 let width = innerWidth;
 addEventListener('resize', () => {
-  if (innerWidth !== width) paintChart();
+  if (innerWidth !== width) {
+    fitBig();
+    paintChart();
+  }
   width = innerWidth;
 });
 
 render();
+loadSavedFont().then((ok) => ok && render(), () => {});
 if (loaded.damaged) toast('저장된 데이터를 읽지 못했어요. 백업에서 복원해 주세요.');
 if (import.meta.env.PROD && 'serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(() => {});
