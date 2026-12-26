@@ -5,37 +5,30 @@ import {
   addMonths, axisWon, dateLong, duration, esc, fromDay, monthLong, today, toDay, won, wonShort,
 } from './format';
 import {
-  CATEGORIES, MAX_AMOUNT, empty, latest, netSeries, parseBackup, putSnapshot, removeItem, sampleData,
-  totals, valuesFor, within, KINDS, KIND_LABEL, type Data, type Item, type Kind, type Point,
+  CATEGORIES, KINDS, KIND_LABEL, dropSnapshot, empty, findByName, fromTracker, latest, mergeData, netSeries, newId,
+  parseBackup, putSnapshot, removeItem, sampleData, setValue, snapshotAt, totals, within,
+  type Data, type Item, type Kind, type Point,
 } from './model';
+import { readAmount, showAmount, signButton, watchAmounts } from './amount';
+import { openEditor, type Host } from './editor';
+import { closeSheet, icon, openSheet, sheet, sheetHead, toast } from './ui';
 import * as store from './store';
 import { decodeBackup, encodeBackup } from './codec';
 
 const $ = <T extends Element>(s: string, root: ParentNode = document) => root.querySelector<T>(s)!;
 const view = $<HTMLElement>('#view');
 const tabs = $<HTMLElement>('#tabs');
-const sheet = $<HTMLDialogElement>('#sheet');
-const toastEl = $<HTMLElement>('#toast');
 
 type Tab = 'home' | 'records' | 'forecast' | 'settings';
 const loaded = store.load();
 let data: Data = loaded.data;
-const ui = { tab: 'home' as Tab, range: 6, basis: 12, horizon: 60, month: '' };
+/** range: -1 주, 1 월, 3 분기, 0 전체. sel·end가 undefined/''이면 가장 최근 기록 */
+const ui = { tab: 'home' as Tab, range: 3, basis: 12, horizon: 60, month: '', sel: undefined as string | null | undefined, end: '', scope: '' };
 
 const isIOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Mac/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
 const isApp = matchMedia('(display-mode: standalone)').matches || (navigator as { standalone?: boolean }).standalone === true;
 
 /* ---------- 공통 ---------- */
-
-let toastTimer = 0;
-function toast(msg: string) {
-  // 열린 dialog는 항상 맨 위에 그려지므로 알림도 그 안에 넣어야 보인다
-  (sheet.open ? sheet : document.body).append(toastEl);
-  toastEl.textContent = msg;
-  toastEl.classList.add('on');
-  clearTimeout(toastTimer);
-  toastTimer = window.setTimeout(() => toastEl.classList.remove('on'), 3200);
-}
 
 function commit(next: Data): boolean {
   try {
@@ -49,8 +42,6 @@ function commit(next: Data): boolean {
   return true;
 }
 
-const icon = (d: string) =>
-  `<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
 const TABS: [Tab, string, string][] = [
   ['home', '홈', '<path d="M4 11l8-7 8 7v8a1 1 0 0 1-1 1h-4v-6H9v6H5a1 1 0 0 1-1-1z"/>'],
   ['records', '기록', '<path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"/>'],
@@ -88,14 +79,33 @@ const sampleNote = () =>
 
 function banners() {
   let h = installNote() + sampleNote();
-  if (!data.sample && data.snapshots.length >= 3) {
+  if (!data.sample && data.items.length) {
     const at = store.backupAt();
     const days = at ? toDay(today()) - toDay(at) : null;
-    if (days === null || days > 30)
-      h += `<aside class="note row"><p>${days === null ? '아직 백업한 적이 없어요.' : `마지막 백업이 ${days}일 전이에요.`}</p><button class="link" data-act="copy">백업 코드 복사</button></aside>`;
+    const due = days === null ? data.snapshots.length >= 3 : days >= 14;
+    if (due && !((store.snoozedUntil() ?? '') > today()))
+      h += `<aside class="note row"><p>${days === null ? '아직 백업한 적이 없어요.' : `마지막 백업이 ${days}일 전이에요.`}</p>
+        <span><button class="link sub" data-act="snooze">나중에</button><button class="link" data-act="copy">백업 코드 복사</button></span></aside>`;
   }
   return h;
 }
+
+const RANGES: [number, string][] = [[-1, '주'], [1, '월'], [3, '분기'], [0, '전체']];
+/** 기간을 n번 옮긴 날짜 */
+const shift = (date: string, n: number) => (ui.range < 0 ? fromDay(toDay(date) + 7 * n) : addMonths(date, ui.range * n));
+
+function homeWindow() {
+  const series = netSeries(data);
+  const last = latest(data)?.date ?? today();
+  if (!ui.range) return { series, points: series, domain: undefined, from: '', to: last };
+  const to = ui.end && ui.end <= last ? ui.end : last;
+  const from = shift(to, -1);
+  const [a, b] = [toDay(from), toDay(to)];
+  return { series, points: series.filter((p) => p.d >= a && p.d <= b), domain: [a, b] as [number, number], from, to };
+}
+
+/** 선택한 날짜. 누른 점을 다시 누르면 null */
+const selected = () => (ui.sel === undefined ? latest(data)?.date ?? null : ui.sel && snapshotAt(data, ui.sel) ? ui.sel : null);
 
 function homeView() {
   if (!data.items.length)
@@ -108,48 +118,60 @@ function homeView() {
       <p class="fine">입력한 내용은 이 기기에만 저장되고 외부로 전송되지 않아요.</p>
     </section>`;
 
-  const last = latest(data);
-  const t = totals(data, last);
-  const pts = within(netSeries(data), ui.range || null);
-  const first = pts[0];
-  const change =
-    pts.length > 1
-      ? `<p class="change">${dateLong(fromDay(first.d))}보다 ${delta(t.net - first.v, first.v)}</p>`
-      : '<p class="change">한 번 더 기록하면 변화를 볼 수 있어요.</p>';
-  const tr = trend(within(netSeries(data), 12));
+  const { series, points, from, to } = homeWindow();
+  const date = selected();
+  const snap = date ? snapshotAt(data, date) : undefined;
+  const t = totals(data, snap);
+  let change = '<p class="change">날짜를 선택해주세요</p>';
+  if (date) {
+    const day = toDay(date);
+    let base = points[0] && points[0].d < day ? points[0] : undefined;
+    base ??= series.filter((p) => p.d < day).pop();
+    change = base
+      ? `<p class="change">${dateLong(fromDay(base.d))}보다 ${delta(t.net - base.v, base.v)}</p>`
+      : '<p class="change">첫 기록이에요.</p>';
+  }
+  const tr = trend(within(series, 12));
   const teaser = tr
-    ? `<button class="teaser" data-act="tab" data-v="forecast"><span>이 추세라면 1년 뒤</span><b>${wonShort(t.net + tr.mid * MONTH * 12)}</b></button>`
+    ? `<button class="teaser" data-act="tab" data-v="forecast"><span>이 추세라면 1년 뒤</span><b>${wonShort(series[series.length - 1].v + tr.mid * MONTH * 12)}</b></button>`
     : '';
+  const period = ui.range ? `${from.slice(2).replace(/-/g, '.')} ~ ${to.slice(2).replace(/-/g, '.')}` : '전체 기간';
 
   return `${banners()}
-    <header class="hero"><h1>순자산</h1><p class="big">${won(t.net)}</p>${change}</header>
-    <dl class="split">${KINDS.map((k) => `<div><dt>${KIND_LABEL[k]}</dt><dd>${k === 'debt' && t[k] ? '−' : ''}${wonShort(t[k])}</dd></div>`).join('')}</dl>
-    <div class="chart" id="chart"></div>
-    ${segment('range', [[3, '3개월'], [6, '6개월'], [12, '1년'], [0, '전체']], ui.range, '그래프 기간')}
+    <header class="hero"><h1>${date ? `${dateLong(date)} 순자산` : '순자산'}</h1><p class="big">${date ? won(t.net) : '기록 없음'}</p>${change}</header>
+    <dl class="split">${KINDS.map((k) => `<div><dt>${KIND_LABEL[k]}</dt><dd>${snap ? wonShort(k === 'debt' ? -t[k] || 0 : t[k]) : '−'}</dd></div>`).join('')}</dl>
+    ${points.length ? '<div class="chart" id="chart"></div>' : '<div class="chart none" id="chart-empty">이 기간에는 기록이 없어요.</div>'}
+    <div class="period"><button data-act="shift" data-v="-1" aria-label="이전 기간" ${ui.range && series[0] && toDay(from) > series[0].d ? '' : 'disabled'}>‹</button>
+      <span>${period}</span><button data-act="shift" data-v="1" aria-label="다음 기간" ${ui.range && to < (latest(data)?.date ?? '') ? '' : 'disabled'}>›</button></div>
+    ${segment('range', RANGES, ui.range, '그래프 기간')}
+    <p class="fine center">점을 누르면 그날을 보고, 길게 누르면 고쳐요.</p>
     ${teaser}
-    <button class="primary" data-act="record">잔액 기록하기</button>
-    ${KINDS.map((k) => group(k, KIND_LABEL[k], t[k])).join('')}
+    <button class="primary" data-act="edit-day" data-v="${date ?? today()}">${date && date !== today() ? '이 날짜 고치기' : '오늘 기록하기'}</button>
     <button class="secondary" data-act="add">항목 추가</button>`;
 }
 
-function group(kind: Kind, title: string, total: number) {
-  const items = data.items.filter((i) => i.kind === kind);
-  if (!items.length) return '';
-  const values = latest(data)?.values ?? {};
-  const cats = [...new Set(items.map((i) => i.category))]
-    .map((c) => {
-      const list = items.filter((i) => i.category === c).sort((a, b) => (values[b.id] ?? 0) - (values[a.id] ?? 0));
-      return { c, list, sum: list.reduce((s, i) => s + (values[i.id] ?? 0), 0) };
-    })
-    .sort((a, b) => b.sum - a.sum);
-  return `<section class="group ${kind}"><h2><span>${title}</span><span>${wonShort(total)}</span></h2>${cats
-    .map(({ c, list, sum }) => {
-      const pct = total ? (sum / total) * 100 : 0;
-      return `<div class="cat"><div class="cat-head"><h3>${esc(c)}</h3><span>${pct > 0 && pct < 1 ? '1% 미만' : Math.round(pct) + '%'}</span></div>
-        <div class="bar"><i style="width:${pct.toFixed(1)}%"></i></div>
-        ${list.map((i) => `<button class="item" data-act="edit" data-v="${i.id}"><span>${esc(i.name)}</span><b>${won(values[i.id] ?? 0)}</b></button>`).join('')}</div>`;
-    })
-    .join('')}</section>`;
+function setRange(v: string) {
+  const end = homeWindow().to;
+  ui.range = Number(v);
+  ui.end = end;
+  const points = homeWindow().points;
+  ui.sel = points.length ? fromDay(points[points.length - 1].d) : null;
+  render();
+  $<HTMLElement>(`[data-act=range][data-v="${v}"]`).focus({ preventScroll: true });
+}
+
+/** 기간을 옮겨도 선택한 날짜는 그대로 둔다. */
+function shiftWindow(dir: number) {
+  if (!ui.range || !data.snapshots.length) return;
+  ui.sel ??= ui.sel === null ? null : latest(data)!.date;
+  const { from, to } = homeWindow();
+  const last = latest(data)!.date;
+  if (dir < 0 && from <= data.snapshots[0].date) return;
+  let end = shift(to, dir);
+  if (end > last) end = last;
+  ui.end = end;
+  render();
+  document.querySelector<HTMLElement>('#chart')?.focus({ preventScroll: true });
 }
 
 /* ---------- 기록 ---------- */
@@ -197,7 +219,7 @@ function recordsView() {
     ${month !== oldest && oldest < month ? `<button class="link jump" data-act="month-to" data-v="${oldest}">첫 기록이 있는 달로</button>` : ''}
     ${summary}
     <p class="fine">날짜를 누르면 그날의 잔액을 보고 고치거나 새로 기록할 수 있어요.</p>
-    <button class="primary" data-act="record">잔액 기록하기</button>`;
+    <button class="primary" data-act="edit-day" data-v="${today()}">오늘 기록하기</button>`;
 }
 
 /** 달력 칸에 넣는 짧은 금액: 850, 1.2만, 123만, 1.5억 */
@@ -289,7 +311,11 @@ function settingsView() {
     <section class="group"><h2><span>백업</span></h2>
       <p>${at ? `마지막 백업: ${dateLong(at)}` : '아직 백업한 적이 없어요.'}</p>
       <p>기록은 이 기기에만 있어요. 백업 코드를 복사해 메모 앱 등에 붙여넣어 보관하세요. 코드는 암호가 아니라서 가진 사람은 누구나 복원할 수 있어요.</p>
-      <button class="primary" data-act="copy" ${data.items.length ? '' : 'disabled'}>백업 코드 복사${data.items.length ? ` (${encodeBackup(data).length.toLocaleString('ko-KR')}자)` : ''}</button>
+      <label class="field"><span>복사할 범위</span><select id="scope"><option value="">전체</option>${[...new Set(data.snapshots.map((x) => x.date.slice(0, 7)))]
+        .reverse()
+        .map((m) => `<option value="${m}" ${ui.scope === m ? 'selected' : ''}>${monthLong(m + '-01')}</option>`)
+        .join('')}</select></label>
+      <button class="primary" data-act="copy" ${data.items.length ? '' : 'disabled'}>백업 코드 복사${data.items.length ? ` (${encodeBackup(scoped()).length.toLocaleString('ko-KR')}자)` : ''}</button>
       <button class="secondary" data-act="restore">백업에서 복원</button>
       <button class="link" data-act="export" ${data.items.length ? '' : 'disabled'}>파일로 저장</button>
       ${store.readUndo() ? '<button class="link" data-act="undo">복원·삭제하기 전으로 되돌리기</button>' : ''}</section>
@@ -308,6 +334,7 @@ function settingsView() {
 
 function render() {
   view.innerHTML = { home: homeView, records: recordsView, forecast: forecastView, settings: settingsView }[ui.tab]();
+  if (BUILD) view.insertAdjacentHTML('beforeend', `<p class="version">버전 ${BUILD}</p>`);
   tabs.innerHTML = TABS.map(
     ([id, label, d]) =>
       `<button data-act="tab" data-v="${id}" ${ui.tab === id ? 'aria-current="page"' : ''}>${icon(d)}<span>${label}</span></button>`,
@@ -319,9 +346,30 @@ function paintChart() {
   const el = document.querySelector<HTMLElement>('#chart');
   if (!el) return;
   if (ui.tab === 'home') {
-    const past = within(netSeries(data), ui.range || null);
-    const l = past[past.length - 1];
-    drawChart(el, { past, label: `순자산 추세 그래프. 최근 값 ${wonShort(l.v)}`, tooltip: pointTip });
+    const { points, domain } = homeWindow();
+    const date = selected();
+    const l = points[points.length - 1];
+    drawChart(el, {
+      past: points,
+      label: `순자산 추세 그래프. 마지막 값 ${wonShort(l.v)}. 좌우 화살표로 날짜 선택, Enter로 편집`,
+      tooltip: pointTip,
+      select: {
+        domain,
+        selected: date ? toDay(date) : null,
+        onTap: (day) => {
+          const next = fromDay(day);
+          ui.sel = next === selected() ? null : next;
+          render();
+          $<HTMLElement>('#chart').focus({ preventScroll: true });
+        },
+        onHold: (day) => {
+          ui.sel = fromDay(day);
+          render();
+          editDay(ui.sel);
+        },
+        onSwipe: shiftWindow,
+      },
+    });
   } else {
     const f = forecastData()!;
     const end = f.future[f.future.length - 1];
@@ -340,21 +388,9 @@ function paintChart() {
 
 /* ---------- 시트 ---------- */
 
-function openSheet(html: string) {
-  sheet.onclose = null;
-  document.body.append(toastEl);
-  sheet.innerHTML = html;
-  if (!sheet.open) sheet.showModal();
-  sheet.scrollTop = 0;
-}
-
-const amountField = (name: string, label: string, value: number | null, extra = '') => `<label class="field amount">
-  <span>${label}</span><input name="${name}" inputmode="numeric" autocomplete="off" placeholder="0" value="${value === null ? '' : value.toLocaleString('ko-KR')}" ${extra}/>
+const amountField = (name: string, label: string, value: number | null, signed = true) => `<label class="field amount">
+  <span>${label}</span><span class="signed"><input name="${name}" data-amount inputmode="numeric" autocomplete="off" placeholder="${name === 'amount' ? '기록 없음' : '0'}" value="${showAmount(value)}"/>${signed ? signButton(label) : ''}</span>
   <small>${value ? wonShort(value) : ''}</small></label>`;
-const readAmount = (i: HTMLInputElement) => Number(i.value.replace(/\D/g, '')) || 0;
-
-const sheetHead = (title: string) =>
-  `<header><h2>${title}</h2><button type="button" class="close" data-act="close" aria-label="닫기">${icon('<path d="M6 6l12 12M18 6L6 18"/>')}</button></header>`;
 
 function confirmSheet(title: string, body: string, action: string, danger = false): Promise<boolean> {
   return new Promise((resolve) => {
@@ -365,16 +401,21 @@ function confirmSheet(title: string, body: string, action: string, danger = fals
     $<HTMLFormElement>('form', sheet).onsubmit = (e) => {
       e.preventDefault();
       ok = true;
-      sheet.close();
+      closeSheet();
     };
   });
 }
 
+const host: Host = { data: () => data, commit: (d) => commit(d), itemSheet: (date, item) => itemSheet(item, date) };
+const editDay = (date: string) => (data.items.length ? openEditor(host, date) : itemSheet());
+
 const NAME_HINT: Record<Kind, string> = { asset: '예: 월급 통장', income: '예: 이번 달 급여', debt: '예: 카드 결제 예정' };
 
-function itemSheet(item?: Item) {
+/** from이 있으면 그 날짜 팝업에서 연 것이라, 끝나면 팝업으로 돌아간다. */
+function itemSheet(item?: Item, from?: string) {
+  const date = from ?? recordDate();
   const kind = item?.kind ?? 'asset';
-  const value = item ? (latest(data)?.values[item.id] ?? 0) : null;
+  const value = item ? (snapshotAt(data, date)?.values[item.id] ?? null) : null;
   const options = (k: Kind, sel?: string) => {
     const list = sel && !CATEGORIES[k].includes(sel) ? [sel, ...CATEGORIES[k]] : CATEGORIES[k];
     return list.map((c) => `<option ${c === sel ? 'selected' : ''}>${esc(c)}</option>`).join('');
@@ -385,10 +426,10 @@ function itemSheet(item?: Item) {
     ).join('')}</div>
     <label class="field"><span>분류</span><select name="category">${options(kind, item?.category)}</select></label>
     <label class="field"><span>이름</span><input name="name" maxlength="30" autocomplete="off" placeholder="${NAME_HINT[kind]}" value="${esc(item?.name ?? '')}"/></label>
-    ${amountField('amount', '금액', value)}
+    ${amountField('amount', `${+date.slice(5, 7)}월 ${+date.slice(8)}일 금액`, value)}
     ${
-      !item && data.snapshots.length
-        ? `<label class="check"><input type="checkbox" name="backfill"/><span>지난 기록에도 같은 금액 넣기<small>전부터 있던 항목이면 켜세요. 끄면 오늘 순자산이 갑자기 변한 것처럼 보여요.</small></span></label>`
+      !item && data.snapshots.some((s) => s.date < date)
+        ? `<label class="check"><input type="checkbox" name="backfill"/><span>지난 기록에도 같은 금액 넣기<small>전부터 있던 항목이면 켜세요.</small></span></label>`
         : ''
     }
     <button class="primary">${item ? '저장' : '추가'}</button>
@@ -396,6 +437,7 @@ function itemSheet(item?: Item) {
   const form = $<HTMLFormElement>('form', sheet);
   const el = (n: string) => form.elements.namedItem(n) as HTMLInputElement;
   const getKind = () => $<HTMLInputElement>('[name=kind]:checked', form).value as Kind;
+  const done = () => (from ? openEditor(host, from) : closeSheet());
   form.onchange = (e) => {
     if ((e.target as HTMLInputElement).name !== 'kind') return;
     el('category').innerHTML = options(getKind());
@@ -404,23 +446,18 @@ function itemSheet(item?: Item) {
   form.onsubmit = (e) => {
     e.preventDefault();
     const category = el('category').value;
-    const next: Item = {
-      id: item?.id ?? newId(),
-      name: el('name').value.trim() || category,
-      kind: getKind(),
-      category,
-    };
-    const amount = readAmount(el('amount'));
-    let d: Data = {
-      ...data,
-      items: item ? data.items.map((i) => (i.id === item.id ? next : i)) : [...data.items, next],
-    };
+    const name = el('name').value.trim() || category;
+    if (name !== item?.name && findByName(data, name, item?.id)) return toast(`‘${name}’ 항목이 이미 있어요.`);
+    const next: Item = { id: item?.id ?? newId(), name, kind: getKind(), category };
+    let amount = readAmount(el('amount'));
+    if (!item) amount ??= 0;
+    let d: Data = { ...data, items: item ? data.items.map((i) => (i.id === item.id ? next : i)) : [...data.items, next] };
     if (!item && el('backfill')?.checked)
-      d = { ...d, snapshots: d.snapshots.map((s) => ({ ...s, values: { ...s.values, [next.id]: amount } })) };
-    // 이름만 고쳤다면 새 기록을 만들지 않는다
-    if (!item || amount !== value) d = putSnapshot(d, recordDate(), { ...latest(d)?.values, [next.id]: amount });
+      d = { ...d, snapshots: d.snapshots.map((s) => ({ ...s, values: { ...s.values, [next.id]: amount! } })) };
+    // 금액을 바꾸지 않았다면 기록은 건드리지 않는다
+    if (!item || amount !== value) d = setValue(d, date, next.id, amount);
     if (commit(d)) {
-      sheet.close();
+      done();
       toast(item ? '저장했어요.' : `${next.name} 항목을 추가했어요.`);
       askPersist();
     }
@@ -429,7 +466,7 @@ function itemSheet(item?: Item) {
   if (del && item)
     del.onclick = async () => {
       if (
-        (await confirmSheet(`‘${item.name}’ 항목을 삭제할까요?`, '지난 기록에서도 빠져서 과거 순자산이 달라져요. 해지했거나 이미 받거나 낸 돈이라면 금액을 0원으로 바꾸세요.', '항목 삭제', true)) &&
+        (await confirmSheet(`‘${item.name}’ 항목을 삭제할까요?`, '모든 날짜의 기록에서 빠져요.', '항목 삭제', true)) &&
         commit(removeItem(data, item.id))
       )
         toast('항목을 삭제했어요.');
@@ -442,75 +479,18 @@ function recordDate() {
   const l = latest(data)?.date;
   return l && l > t ? l : t;
 }
-const newId = () => Date.now().toString(36) + '-' + crypto.getRandomValues(new Uint32Array(2)).join('-');
-
-function recordSheet(editDate?: string, startDate = recordDate()) {
-  const fields = (date: string) => {
-    const v = valuesFor(data, date);
-    return KINDS
-      .map((k) => {
-        const items = data.items.filter((i) => i.kind === k);
-        return items.length
-          ? `<fieldset><legend>${KIND_LABEL[k]}</legend>${items.map((i) => amountField(i.id, esc(i.name), v[i.id] ?? 0)).join('')}</fieldset>`
-          : '';
-      })
-      .join('');
-  };
-  const date0 = editDate ?? startDate;
-  openSheet(`<form class="record-form">${sheetHead(editDate ? dateLong(editDate) : '잔액 기록')}
-    ${editDate ? '' : `<label class="field"><span>날짜</span><input type="date" name="@date" required max="${recordDate()}" value="${date0}"/></label><p class="fine" id="hint"></p>`}
-    <div id="fields">${fields(date0)}</div>
-    <div class="save"><p>순자산 <b id="net"></b></p><button class="primary">저장</button></div>
-    ${editDate ? '<button type="button" class="link danger" data-act="delete-record">이 기록 삭제</button>' : ''}</form>`);
-  const form = $<HTMLFormElement>('form', sheet);
-  const dateEl = form.querySelector<HTMLInputElement>('[type=date]');
-  const getDate = () => editDate ?? dateEl!.value;
-  const values = () =>
-    Object.fromEntries([...form.querySelectorAll<HTMLInputElement>('#fields input')].map((i) => [i.name, readAmount(i)]));
-  const refresh = () => {
-    $('#net', form).textContent = won(totals(data, { date: '', values: values() }).net);
-    if (dateEl)
-      $('#hint', form).textContent = data.snapshots.some((s) => s.date === getDate())
-        ? '이 날짜의 기록이 있어서 저장하면 덮어써요.'
-        : '바뀐 금액만 고치세요. 나머지는 가까운 기록에서 가져왔어요.';
-  };
-  let dirty = false;
-  form.oninput = (e) => {
-    if (e.target === dateEl) {
-      if (!dirty && dateEl!.value) $('#fields', form).innerHTML = fields(dateEl!.value);
-    } else dirty = true;
-    refresh();
-  };
-  form.onsubmit = (e) => {
-    e.preventDefault();
-    if (commit(putSnapshot(data, getDate(), values()))) {
-      sheet.close();
-      toast(`${dateLong(getDate())} 잔액을 저장했어요.`);
-      askPersist();
-    }
-  };
-  const del = form.querySelector<HTMLElement>('[data-act=delete-record]');
-  if (del)
-    del.onclick = async () => {
-      if (
-        (await confirmSheet('이 기록을 삭제할까요?', `${dateLong(editDate!)}의 잔액이 모두 지워져요.`, '기록 삭제', true)) &&
-        commit({ ...data, snapshots: data.snapshots.filter((s) => s.date !== editDate) })
-      )
-        toast('기록을 삭제했어요.');
-    };
-  refresh();
-}
 
 function goalSheet() {
-  openSheet(`<form>${sheetHead('목표 순자산')}${amountField('goal', '목표 금액', data.goal)}
+  openSheet(`<form>${sheetHead('목표 순자산')}${amountField('goal', '목표 금액', data.goal, false)}
     <button class="primary">저장</button>${data.goal ? '<button type="button" class="link danger" data-act="delete-goal">목표 삭제</button>' : ''}</form>`);
   const form = $<HTMLFormElement>('form', sheet);
   form.onsubmit = (e) => {
     e.preventDefault();
-    if (commit({ ...data, goal: readAmount(form.elements.namedItem('goal') as HTMLInputElement) || null })) sheet.close();
+    const goal = readAmount(form.elements.namedItem('goal') as HTMLInputElement);
+    if (commit({ ...data, goal: goal && goal > 0 ? goal : null })) closeSheet();
   };
   const del = form.querySelector<HTMLElement>('[data-act=delete-goal]');
-  if (del) del.onclick = () => commit({ ...data, goal: null }) && sheet.close();
+  if (del) del.onclick = () => commit({ ...data, goal: null }) && closeSheet();
 }
 
 /* ---------- 백업 ---------- */
@@ -528,8 +508,18 @@ function codeSheet(code: string) {
 }
 
 /** iOS는 누른 직후에만 복사를 허용하므로 코드를 바로 만들어 넣는다. */
+/** 고른 달의 기록만 담은 데이터 */
+function scoped(): Data {
+  if (!ui.scope) return data;
+  const snapshots = data.snapshots.filter((x) => x.date.startsWith(ui.scope));
+  if (!snapshots.length) return data;
+  const items = data.items.filter((i) => snapshots.some((x) => i.id in x.values));
+  return { ...data, items, snapshots };
+}
+
 function copyBackup() {
-  const code = encodeBackup(data);
+  if (ui.tab !== 'settings') ui.scope = '';
+  const code = encodeBackup(scoped());
   const failed = () => codeSheet(code);
   if (!navigator.clipboard) return failed();
   navigator.clipboard
@@ -558,32 +548,60 @@ async function exportBackup() {
   markBackup('백업 파일을 내보냈어요.');
 }
 
-/** 백업 코드와 이전 버전의 JSON 백업을 모두 읽는다. */
-const readBackup = (t: string) => (t.trim().startsWith('{') ? parseBackup(t.trim()) : decodeBackup(t));
-
-async function restoreFrom(text: string) {
-  let next: Data;
+/** 백업 코드, 이전 JSON 백업, '내 재산 변화' v2·v3 백업을 모두 읽는다. */
+function readBackup(text: string): Data {
+  const t = text.trim().replace(/^document:\s*/, '');
+  if (!t.startsWith('{')) return decodeBackup(t);
+  let raw: unknown;
   try {
-    next = readBackup(text);
-  } catch (e) {
-    toast((e as Error).message);
-    return;
+    raw = JSON.parse(t);
+  } catch {
+    throw new Error('백업이 잘렸거나 손상됐어요. 처음부터 끝까지 다시 복사해 주세요.');
   }
-  const l = latest(next);
-  const summary = `항목 ${next.items.length}개, 기록 ${next.snapshots.length}개${l ? `, 마지막 기록 ${dateLong(l.date)} 순자산 ${wonShort(totals(next, l).net)}` : ''}.`;
-  const warn = data.items.length ? ' 지금 기록은 이 백업으로 바뀌어요.' : '';
-  if (await confirmSheet('이 백업을 복원할까요?', summary + warn, '복원')) replaceAll(next, '백업을 복원했어요.');
+  return (raw as { v?: unknown }).v === undefined ? parseBackup(t) : fromTracker(raw);
 }
 
-function restoreSheet() {
+function restoreSheet(text = '') {
   openSheet(`<form>${sheetHead('백업에서 복원')}
-    <label class="field"><span>백업 코드 붙여넣기</span><textarea name="code" rows="6" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="N1로 시작하는 글자"></textarea></label>
-    <button class="primary">복원</button><button type="button" class="link" data-act="import">파일에서 선택</button></form>`);
+    <label class="field"><span>백업 코드 붙여넣기</span><textarea name="code" rows="5" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="N2·N1 코드 또는 {&quot;v&quot;:3 …"></textarea></label>
+    <p class="preview" role="status"></p>
+    <button class="primary" name="replace" disabled>${data.items.length && !data.sample ? '전체 교체' : '복원'}</button>
+    ${data.items.length && !data.sample ? '<button type="button" class="secondary" name="merge" disabled>지금 기록에 합치기</button>' : ''}
+    <button type="button" class="link" data-act="import">파일에서 선택</button></form>`);
   const form = $<HTMLFormElement>('form', sheet);
+  const area = $<HTMLTextAreaElement>('textarea', form);
+  const buttons = [...form.querySelectorAll<HTMLButtonElement>('[name=replace], [name=merge]')];
+  let next: Data | null = null;
+  const check = () => {
+    let message = '';
+    next = null;
+    if (area.value.trim())
+      try {
+        next = readBackup(area.value);
+        const l = latest(next);
+        message = `${next.snapshots.length}일치 기록, 항목 ${next.items.length}개${l ? `. ${dateLong(next.snapshots[0].date)} ~ ${dateLong(l.date)}, 마지막 순자산 ${wonShort(totals(next, l).net)}` : ''}`;
+      } catch (e) {
+        message = (e as Error).message;
+      }
+    $('.preview', form).textContent = message;
+    buttons.forEach((b) => (b.disabled = !next));
+  };
+  area.oninput = check;
   form.onsubmit = (e) => {
     e.preventDefault();
-    void restoreFrom($<HTMLTextAreaElement>('textarea', form).value);
+    if (!next) return;
+    closeSheet();
+    replaceAll(next, '백업을 복원했어요.');
   };
+  const merge = form.querySelector<HTMLButtonElement>('[name=merge]');
+  if (merge)
+    merge.onclick = () => {
+      if (!next) return;
+      closeSheet();
+      replaceAll(mergeData(data, next), '백업을 합쳤어요.');
+    };
+  area.value = text;
+  check();
 }
 
 function importBackup() {
@@ -592,7 +610,7 @@ function importBackup() {
   input.accept = '.txt,.json,text/plain,application/json';
   input.onchange = async () => {
     const file = input.files?.[0];
-    if (file) void restoreFrom(await file.text());
+    if (file) restoreSheet(await file.text());
   };
   input.click();
 }
@@ -623,28 +641,32 @@ const actions: Record<string, (v: string) => void> = {
     render();
     scrollTo(0, 0);
   },
-  range: (v) => setUi('range', v),
+  range: setRange,
+  shift: (v) => shiftWindow(Number(v)),
   basis: (v) => setUi('basis', v),
   horizon: (v) => setUi('horizon', v),
   add: () => itemSheet(),
-  edit: (v) => itemSheet(data.items.find((i) => i.id === v)),
-  record: (v) => (data.items.length ? recordSheet(v || undefined) : itemSheet()),
-  day: (v) => (data.snapshots.some((s) => s.date === v) ? recordSheet(v) : recordSheet(undefined, v)),
+  'edit-day': editDay,
+  day: editDay,
   month: (v) => {
     showMonth(addMonths(`${ui.month}-01`, Number(v)).slice(0, 7));
     view.querySelector<HTMLElement>(`[data-act=month][data-v="${v}"]:enabled`)?.focus({ preventScroll: true });
   },
   'month-to': (v) => showMonth(v),
-  'record-past': () => recordSheet(undefined, addMonths(today(), -1)),
+  'record-past': () => editDay(addMonths(today(), -1)),
+  snooze: () => {
+    store.snooze(fromDay(toDay(today()) + 3));
+    render();
+  },
   goal: goalSheet,
-  close: () => sheet.close(),
+  close: closeSheet,
   sample: () => commit(sampleData(today())),
   'clear-sample': () => {
     commit(empty());
     actions.tab('home');
   },
   copy: copyBackup,
-  restore: restoreSheet,
+  restore: () => restoreSheet(),
   export: () => void exportBackup(),
   import: importBackup,
   undo: async () => {
@@ -666,49 +688,80 @@ function showMonth(month: string) {
   render();
 }
 
-function setUi(key: 'range' | 'basis' | 'horizon', v: string) {
+function setUi(key: 'basis' | 'horizon', v: string) {
   ui[key] = Number(v);
   render();
   $<HTMLElement>(`[data-act=${key}][data-v="${v}"]`).focus({ preventScroll: true });
 }
 
 document.addEventListener('click', (e) => {
-  // 바깥쪽을 누르면 닫되, 여러 값을 입력하는 기록 시트는 실수로 닫히지 않게 한다
+  // 바깥쪽을 누르면 닫되, 입력 중인 팝업은 실수로 닫히지 않게 한다
   if (e.target === sheet) {
-    if (!sheet.querySelector('.record-form, textarea')) sheet.close();
+    if (!sheet.querySelector('.editor, textarea')) closeSheet();
     return;
   }
   const b = (e.target as Element).closest<HTMLElement>('[data-act]');
   if (b) actions[b.dataset.act!]?.(b.dataset.v ?? '');
 });
-
-// 금액 입력: 쉼표를 넣고 커서 위치를 유지한다
-sheet.addEventListener(
-  'input',
-  (e) => {
-    const i = e.target as HTMLInputElement;
-    if (!i.matches('.amount input')) return;
-    const right = i.value.slice(i.selectionStart ?? i.value.length).replace(/\D/g, '').length;
-    const n = Math.min(readAmount(i), MAX_AMOUNT);
-    i.value = /\d/.test(i.value) ? n.toLocaleString('ko-KR') : '';
-    let pos = i.value.length;
-    for (let c = 0; pos > 0 && c < right; pos--) if (/\d/.test(i.value[pos - 1])) c++;
-    i.setSelectionRange(pos, pos);
-    i.nextElementSibling!.textContent = n ? wonShort(n) : '';
-  },
-  true,
-);
-// 0원은 바로 새 금액을 칠 수 있게 비운다
-sheet.addEventListener('focusin', (e) => {
-  const i = e.target as HTMLInputElement;
-  if (i.matches('.amount input') && i.value === '0') i.value = '';
+view.addEventListener('change', (e) => {
+  const t = e.target as HTMLSelectElement;
+  if (t.id !== 'scope') return;
+  ui.scope = t.value;
+  render();
 });
+watchAmounts(sheet);
+
+/* ---------- 자동 이어받기와 날짜 갱신 ---------- */
+
+/** 오늘 기록이 없으면 직전 기록을 오늘로 복사한다. 있는 기록은 덮어쓰지 않는다. */
+function autoCarry() {
+  const t = today();
+  const l = latest(data);
+  if (data.sample || !l || l.date >= t || store.carrySkip() === t || !Object.keys(l.values).length) return;
+  if (!commit(putSnapshot(data, t, { ...l.values }))) return;
+  toast(`${+l.date.slice(5, 7)}월 ${+l.date.slice(8)}일 기록을 오늘로 이어받았어요.`, {
+    label: '되돌리기',
+    run: () => {
+      store.setCarrySkip(t);
+      commit(dropSnapshot(data, t));
+    },
+  });
+}
+
+let seenDay = today();
+/** 앱을 켜 둔 채 날짜가 바뀌면 오늘을 갱신한다. 팝업에 입력 중이면 닫힌 뒤에 한다. */
+function refreshDay() {
+  if (today() === seenDay || sheet.open) return;
+  seenDay = today();
+  ui.sel = undefined;
+  ui.end = '';
+  ui.month = '';
+  autoCarry();
+  render();
+}
+
+const BUILD = document.querySelector<HTMLMetaElement>('meta[name=build]')?.content ?? '';
+/** 새 버전이 배포됐으면 새로 불러온다. */
+async function checkUpdate() {
+  if (!BUILD || sheet.open) return;
+  try {
+    const html = await (await fetch(`./index.html?t=${Date.now()}`, { cache: 'no-store' })).text();
+    const next = /<meta name="build" content="([^"]+)"/.exec(html)?.[1];
+    // 같은 버전으로 계속 새로고침하지 않게 한 번만 시도한다
+    if (next && next !== BUILD && !sheet.open && sessionStorage.getItem('networth.reloaded') !== next) {
+      sessionStorage.setItem('networth.reloaded', next);
+      location.reload();
+    }
+  } catch {
+    /* 연결이 없으면 다음에 확인한다 */
+  }
+}
 
 // 다른 탭에서 바꾼 내용을 반영한다
 addEventListener('storage', (e) => {
   if (!store.isDataKey(e.key)) return;
   data = store.load().data;
-  if (sheet.open) sheet.close();
+  if (sheet.open) closeSheet();
   render();
 });
 let width = innerWidth;
@@ -716,8 +769,17 @@ addEventListener('resize', () => {
   if (innerWidth !== width) paintChart();
   width = innerWidth;
 });
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState !== 'visible') return;
+  refreshDay();
+  void checkUpdate();
+});
+setInterval(refreshDay, 30_000);
+sheet.addEventListener('close', () => refreshDay());
 
 render();
 indexedDB.deleteDatabase('networth-font'); // 없앤 글꼴 기능이 저장한 파일 정리
 if (loaded.damaged) toast('저장된 데이터를 읽지 못했어요. 백업에서 복원해 주세요.');
+else autoCarry();
 if (import.meta.env.PROD && 'serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(() => {});
+void checkUpdate();

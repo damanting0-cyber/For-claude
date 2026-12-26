@@ -83,7 +83,7 @@ describe('백업', () => {
     ['JSON 아님', 'hello'],
     ['다른 앱 파일', '{"app":"x","data":{}}'],
     ['새 버전', mutate((x) => (x.version = 2))],
-    ['음수 금액', mutate((x) => (x.data.snapshots[0].values.s1 = -1))],
+    ['소수 금액', mutate((x) => (x.data.snapshots[0].values.s1 = 1.5))],
     ['문자 금액', mutate((x) => (x.data.snapshots[0].values.s1 = '1'))],
     ['없는 날짜', mutate((x) => (x.data.snapshots[0].date = '2026-02-30'))],
     ['중복 날짜', mutate((x) => (x.data.snapshots[0].date = x.data.snapshots[1].date))],
@@ -99,7 +99,7 @@ describe('백업 코드', () => {
     goal: x.goal,
     sample: !!x.sample,
     items: x.items.map(({ id: _, ...i }) => i),
-    rows: x.snapshots.map((s) => [s.date, ...x.items.map((i) => s.values[i.id] ?? 0)]),
+    rows: x.snapshots.map((s) => [s.date, ...x.items.map((i) => s.values[i.id] ?? null)]),
   });
   const round = (x: typeof d) => expect(view(decodeBackup(encodeBackup(x)))).toEqual(view(x));
 

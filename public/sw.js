@@ -37,7 +37,7 @@ self.addEventListener('fetch', (e) => {
     e.respondWith(
       Promise.race([
         fetch(request).then((r) => (r.ok ? r : cached().then((c) => c || r))),
-        new Promise((_, reject) => setTimeout(reject, 3000)),
+        new Promise((_, reject) => setTimeout(reject, 4000)),
       ]).catch(async () => (await cached()) || fetch(request)),
     );
     return;

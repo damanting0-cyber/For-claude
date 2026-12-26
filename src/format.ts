@@ -3,10 +3,9 @@ export const DAY = 86_400_000;
 export const toDay = (date: string) => Date.parse(date + 'T00:00:00Z') / DAY;
 export const fromDay = (day: number) => new Date(Math.round(day) * DAY).toISOString().slice(0, 10);
 
-export function today(now = new Date()): string {
-  const p = (n: number) => String(n).padStart(2, '0');
-  return `${now.getFullYear()}-${p(now.getMonth() + 1)}-${p(now.getDate())}`;
-}
+const seoul = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Seoul', year: 'numeric', month: '2-digit', day: '2-digit' });
+/** 한국 시간 기준 오늘 */
+export const today = (now = new Date()) => seoul.format(now);
 
 /** 말일을 넘지 않게 달을 더한다. (1/31 + 1개월 = 2/28) */
 export function addMonths(date: string, months: number): string {

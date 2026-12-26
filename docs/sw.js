@@ -1,6 +1,6 @@
 const PREFIX = 'networth-';
-const CACHE = PREFIX + '16a595d440a6';
-const FILES = ["./apple-touch-icon.png", "./assets/PretendardVariable-CJuje-Rk.woff2", "./assets/index-BHxXSYo-.css", "./assets/index-ZSGPsZJ3.js", "./icon-192.png", "./icon-512.png", "./index.html", "./licenses/Pretendard-LICENSE.txt", "./manifest.webmanifest"];
+const CACHE = PREFIX + 'ae2108fe95a4';
+const FILES = ["./apple-touch-icon.png", "./assets/PretendardVariable-CJuje-Rk.woff2", "./assets/index-C3i3I0zX.js", "./assets/index-CFhBJ__q.css", "./icon-192.png", "./icon-512.png", "./index.html", "./licenses/Pretendard-LICENSE.txt", "./manifest.webmanifest"];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(
@@ -37,7 +37,7 @@ self.addEventListener('fetch', (e) => {
     e.respondWith(
       Promise.race([
         fetch(request).then((r) => (r.ok ? r : cached().then((c) => c || r))),
-        new Promise((_, reject) => setTimeout(reject, 3000)),
+        new Promise((_, reject) => setTimeout(reject, 4000)),
       ]).catch(async () => (await cached()) || fetch(request)),
     );
     return;

@@ -10,7 +10,8 @@
 import { CATEGORIES, KINDS, checkData, type Data, type Item } from './model';
 import { fromDay, toDay } from './format';
 
-export const PREFIX = 'N1';
+export const PREFIX = 'N2';
+// N1은 '0원'과 '기록 없음'을 구분하지 않던 이전 형식. 계속 읽을 수 있어야 한다.
 const ALPHABET =
   'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789!#$%&()*+,./:;<=>?@[]^_`{|}~"';
 
@@ -153,10 +154,10 @@ function text(bit: Bit, value = ''): string {
   return new TextDecoder().decode(out);
 }
 
-const gcd = (a: number, b: number): number => (b ? gcd(b, a % b) : a);
+const gcd = (a: number, b: number): number => (b ? gcd(b, a % b) : Math.abs(a));
 
 /** 데이터를 쓰거나(input 있음) 읽는다(input 없음). */
-function walk(bit: Bit, input?: Data): Data {
+function walk(bit: Bit, v2: boolean, input?: Data): Data {
   const goal = uint(bit, 1, input?.goal ?? 0);
   const sample = bit(2, input?.sample ? 1 : 0);
 
@@ -188,17 +189,25 @@ function walk(bit: Bit, input?: Data): Data {
 
   const values: Record<string, number>[] = days.map(() => ({}));
   items.forEach((item, i) => {
-    const column = input?.snapshots.map((s) => s.values[input.items[i].id] ?? 0);
-    let unit = column?.reduce(gcd, 0) ?? 0;
+    const column = input?.snapshots.map((s) => s.values[input.items[i].id]);
+    let unit = column?.reduce<number>((u, v) => gcd(u, v ?? 0), 0) ?? 0;
     let zeros = 0;
     while (unit && unit % 10 === 0) { unit /= 10; zeros++; }
     zeros = uint(bit, 10, zeros);
     unit = uint(bit, 11, unit) * 10 ** zeros;
-    if (!unit) return;
+    if (!unit && !v2) return;
     let prev = 0;
     let wasSame = 0;
+    let had = 0;
     for (let k = 0; k < n; k++) {
-      const delta = column ? column[k] / unit - prev : 0;
+      if (v2) {
+        // 기록이 있는 칸인지 먼저 적는다
+        const has = bit(17 + had, column && column[k] !== undefined ? 1 : 0);
+        had = has;
+        if (!has) continue;
+        if (!unit) { values[k][item.id] = 0; continue; }
+      }
+      const delta = column && column[k] !== undefined ? column[k]! / unit - prev : column ? -prev : 0;
       const same = bit(12 + wasSame, delta === 0 ? 1 : 0);
       if (!same) {
         const down = bit(14, delta < 0 ? 1 : 0);
@@ -206,7 +215,7 @@ function walk(bit: Bit, input?: Data): Data {
         prev += down ? -size : size;
       }
       wasSame = same;
-      if (prev) values[k][item.id] = prev * unit;
+      if (v2 || prev) values[k][item.id] = prev * unit;
     }
   });
 
@@ -220,7 +229,7 @@ function walk(bit: Bit, input?: Data): Data {
 
 export function encodeBackup(data: Data): string {
   const enc = new Encoder();
-  walk((ctx, b = 0) => (enc.bit(ctx, b), b), data);
+  walk((ctx, b = 0) => (enc.bit(ctx, b), b), true, data);
   const body = enc.finish();
   const out = new Uint8Array(body.length + 4);
   out.set(body);
@@ -230,11 +239,12 @@ export function encodeBackup(data: Data): string {
 
 export function decodeBackup(code: string): Data {
   const clean = code.replace(/[\s\u200B-\u200D\uFEFF]/g, ''); // 줄바꿈과 보이지 않는 문자는 무시
-  if (!clean.startsWith(PREFIX)) throw new Error('순자산 백업 코드가 아니에요. ‘N1’로 시작하는 전체 글자를 붙여넣어 주세요.');
+  const v2 = clean.startsWith(PREFIX);
+  if (!v2 && !clean.startsWith('N1')) throw new Error('순자산 백업 코드가 아니에요. ‘N2’ 또는 ‘N1’로 시작하는 전체 글자를 붙여넣어 주세요.');
   const bytes = fromText(clean.slice(PREFIX.length));
   if (bytes.length < 4) throw damaged(); // 내용이 모두 0이면 CRC만 남는다
   const body = bytes.subarray(0, -4);
   if (new DataView(bytes.buffer, bytes.length - 4).getUint32(0) !== crc32(body)) throw damaged();
   const dec = new Decoder(body);
-  return checkData(walk((ctx) => dec.bit(ctx)));
+  return checkData(walk((ctx) => dec.bit(ctx), v2));
 }
