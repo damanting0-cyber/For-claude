@@ -265,8 +265,8 @@ dialog h2 { font-size: 20px; font-weight: 700; }
 }
 .field input::-webkit-date-and-time-value { text-align: left; }
 .field input:focus, .field select:focus { outline: 0; border-color: var(--green); }
-.amount input { text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; }
-.field small { display: block; min-height: 18px; margin-top: 2px; font-size: 13px; color: var(--ink-2); text-align: right; }
+.amount input { text-align: left; font-weight: 600; font-variant-numeric: tabular-nums; }
+.field small { display: block; min-height: 18px; margin-top: 2px; font-size: 13px; color: var(--ink-2); text-align: left; }
 fieldset { margin: 20px 0 0; padding: 0; border: 0; }
 legend { padding: 0; font-weight: 700; }
 fieldset .amount { display: grid; grid-template-columns: 1fr minmax(170px, 55%); align-items: center; column-gap: 12px; margin-top: 8px; }
