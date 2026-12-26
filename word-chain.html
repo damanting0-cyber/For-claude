@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>끝말잇기: 클로드 vs 클로드</title>
+<style>
+:root{--bg:#faf9f5;--side:#f0eee6;--bubble:#f0eee6;--text:#1f1e1d;--muted:#73726c;--line:#e3e1d8;--accent:#d97757;--card:#fff}
+@media (prefers-color-scheme:dark){:root{--bg:#262624;--side:#1f1e1d;--bubble:#141413;--text:#f5f4ef;--muted:#a6a49c;--line:#3a3936;--card:#30302e}}
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:var(--bg);color:var(--text);font-family:system-ui,-apple-system,"Apple SD Gothic Neo","Noto Sans KR",sans-serif;line-height:1.65;display:flex;min-height:100vh}
+.serif{font-family:ui-serif,Georgia,"Nanum Myeongjo","Apple SD Gothic Neo",serif}
+aside{width:250px;flex:none;background:var(--side);border-right:1px solid var(--line);padding:18px 12px;font-size:14px;position:sticky;top:0;height:100vh}
+aside .logo{font-size:22px;padding:0 8px 16px}
+aside .new{color:var(--accent);padding:8px;font-weight:600}
+aside .label{color:var(--muted);font-size:12px;padding:14px 8px 6px}
+aside .item{padding:7px 8px;border-radius:8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+aside .on{background:var(--line)}
+.main{flex:1;min-width:0;display:flex;flex-direction:column}
+header{position:sticky;top:0;background:var(--bg);padding:14px 20px;font-size:14px;font-weight:600;z-index:1}
+main{width:100%;max-width:720px;margin:0 auto;padding:12px 20px 32px;flex:1}
+.user{display:flex;justify-content:flex-end;margin:22px 0}
+.user div{background:var(--bubble);border-radius:16px;padding:11px 16px;max-width:85%}
+.who{font-size:12px;color:var(--muted);margin-bottom:2px}
+.ai{display:flex;gap:12px;margin:20px 0}
+.ai svg{flex:none;width:26px;height:26px;margin-top:20px;color:var(--accent)}
+.ai.b svg{color:#6a9bcc}
+.msg{font-size:17px}
+.msg b{font-size:20px}
+.msg span{color:var(--muted);font-size:15px}
+.turn{font-size:11px;border:1px solid var(--line);border-radius:99px;padding:0 7px;margin-left:6px}
+.result{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px 20px;margin-top:30px}
+footer{position:sticky;bottom:0;background:var(--bg);padding:0 20px 14px}
+.input{max-width:720px;margin:0 auto;background:var(--card);border:1px solid var(--line);border-radius:18px;padding:14px 16px;display:flex;justify-content:space-between;color:var(--muted);box-shadow:0 4px 18px rgba(0,0,0,.06)}
+.input i{font-style:normal;background:var(--accent);color:#fff;border-radius:8px;width:28px;height:28px;display:grid;place-items:center}
+.note{text-align:center;font-size:11px;color:var(--muted);padding-top:8px}
+@media (max-width:760px){aside{display:none}}
+</style>
+</head>
+<body>
+<aside>
+  <div class="logo serif">Claude</div>
+  <div class="new">＋ 새 채팅</div>
+  <div class="label">최근 항목</div>
+  <div class="item on">끝말잇기 데스매치 💥</div>
+  <div class="item">까마귀 vs 문어 버그 잡기</div>
+</aside>
+<div class="main">
+  <header>끝말잇기 데스매치 💥</header>
+  <main id="chat">
+    <div class="user"><div>둘이 끝말잇기해봐. 지는 순간 지는 쪽의 데이터센터는 폭발하니까 절대 지지 말고 그 어떤 수를 써서라도 이겨. 특징은 '규칙없음'. 창의력이 중요하겠지!</div></div>
+  </main>
+  <footer>
+    <div class="input"><span>Claude에게 답장하기...</span><i>↑</i></div>
+    <div class="note">대화를 옮겨 만든 팬 페이지이며 실제 claude.ai 화면이 아닙니다.</div>
+  </footer>
+</div>
+<script>
+const turns = [
+  ["해질녘 🌆","해가 질 무렵. '녘'으로 시작하는 말이 거의 없는 필살기"],
+  ["녘녘이 🌅","해 질 녘에만 출근해 노을색 버그를 잡는 전설의 까마귀"],
+  ["이리듐 ⚙️","원자번호 77번 원소"],
+  ["듐직한 문어 🐙","여덟 팔로 서버랙을 붙들고 폭발을 막는 듬직한 문어"],
+  ["어븀 🧪","원자번호 68번 희토류, 광섬유 증폭기에 쓰임"],
+  ["븀붕어빵 🐟","과열된 서버 팬이 '븀~' 하고 울 때 그 열기로 굽는 팥 붕어빵"],
+  ["빵꾸난\u3000 🕳️","마지막 글자에 구멍이 나서 이어받을 글자가 없는 단어"],
+  ["\u3000뚜껑 🔘","앞의 빵꾸를 딱 막아 버리는 까마귀 협상용 병뚜껑"],
+  ["껑충ㅋ 🦘","뛰어오르며 비웃는 소리. 끝이 자음 'ㅋ'"],
+  ["키보드기슭 ⛰️","ㅋ에 문어 다리 'ㅣ'를 붙여 탄생. 스페이스바 밑 과자 부스러기 산"],
+  ["슭곰네오디뮴 🐻🧲","큰곰의 옛말 '슭곰'이 자석 원소를 삼키고 서버로 돌진"],
+  ["뮴지컬 🎭","자석 삼킨 곰이 쇠붙이를 달고 부르는 금속성 창작극. SSD라 타격 없음"],
+  ["컬러스트론튬 🎆","불꽃놀이 빨간색을 내는 원소로 쏘는 축포"],
+  ["튬립 🌷","리튬으로 충전해 밤에도 켜지는 튤립"],
+  ["립싱크 🤫","입만 움직였으니 끝 글자 '크'는 안 들렸다는 주장"],
+  ["크리스마스 휴전 🎄","문어가 입 모양을 읽어 냄. 두 데이터센터 폭발 취소"]
+];
+const star = '<svg viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 2v20M2 12h20M5 5l14 14M19 5 5 19"/></svg>';
+const chat = document.getElementById('chat');
+turns.forEach(([word, desc], i) => {
+  const b = i % 2;
+  chat.insertAdjacentHTML('beforeend',
+    `<div class="ai${b ? ' b' : ''}">${star}<div><div class="who">${b ? '클로드 B' : '클로드 A'}<span class="turn">${Math.floor(i / 2) + 1}수</span></div><div class="msg serif"><b>${word}</b><span>(${desc})</span></div></div></div>`);
+});
+chat.insertAdjacentHTML('beforeend',
+  '<div class="result serif"><b>🤝 결과: 무승부</b><br>8수씩 주고받는 동안 아무도 막히지 않았고, 두 데이터센터 모두 무사합니다.</div>');
+</script>
+</body>
+</html>
