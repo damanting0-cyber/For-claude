@@ -87,7 +87,7 @@ button:disabled { opacity: 0.4; cursor: default; }
 .tick { fill: var(--ink-2); font-size: 12px; font-variant-numeric: tabular-nums; }
 .line { fill: none; stroke: var(--green); stroke-width: 2.5; stroke-linejoin: round; stroke-linecap: round; }
 .line.future { stroke-dasharray: 2 6; }
-.line.gap { stroke-width: 1.8; stroke-dasharray: 5 4; }
+.line.gap { stroke-width: 1.8; stroke-dasharray: 2.5 2; stroke-linecap: butt; stroke-opacity: 0.45; }
 .band { fill: var(--band); }
 .dot { fill: var(--green); stroke: var(--bg); stroke-width: 2; }
 .goal { stroke: var(--ink); }
