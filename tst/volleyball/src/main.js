@@ -56,14 +56,14 @@ const rally=(i,tc,hit,setT,arc=.12,dy=3)=>[[-1.45,pt([hit[0]+1.6,2.1,hit[1]+.4])
 const lab=(s,d,j,txt,x,y,o={})=>({k:'lab',s,d,j,txt,x,y,...o});
 const REAR=(x=0)=>({c0:{p:[x-2.6,3.3,-14.2],t:[x*.5,.55,-4.9],fov:33},c1:{p:[x-2.2,3.1,-13.7],t:[x*.5,.55,-4.9],fov:33}});
 const VID=new URLSearchParams(location.search).get('v')||'defense';
-const{SC,TITLE,HEAD,TAIL,file,big,init}=(await import('./'+VID+'.js')).default({T,V,P,flip,shift,foot,walk,get,N,PI,add,spike,block,dig,still,setK,pt,onPlat,onHand,near,us,op,crowd,mates,rally,mk,lab,REAR,RED,GRN,YEL,INK,FORM});
+const{SC,TITLE,HEAD,TAIL,file,big,init,gap}=(await import('./'+VID+'.js')).default({T,V,P,flip,shift,foot,walk,get,N,PI,add,spike,block,dig,still,setK,pt,onPlat,onHand,near,us,op,crowd,mates,rally,mk,lab,REAR,RED,GRN,YEL,INK,FORM});
 const CMP=(await import('./compare.js')).default({P,mk,flip,shift,walk,dig,spike,block,still,pt,onPlat,onHand,near,us,op});
 init?.(pool);Object.assign(SC,CMP.SC);Object.assign(TITLE,CMP.TITLE);
 const script=await(await fetch('./'+file)).json(),dur=await(await fetch('/work/'+VID+'/dur.json')).json();
 /* ---------- 시간표 ---------- */
 function plan(gap){let t=0;const out=[];for(const s of script){let u=HEAD[s.id]??.2;const st=[],en=[];s.lines.forEach((l,i)=>{st.push(u);u+=dur[s.id+'_'+i];en.push(u);u+=gap+(s.pause?.[i]||0)});u=Math.max(en.at(-1)+(TAIL[s.id]||.8),s.min||0);out.push({id:s.id,s:s,t0:t,len:u,st,en});t+=u}return[out,t]}
 for(const s of script){const x=SC[s.id](()=>0,()=>0);if(x.min)s.min=x.min}
-const lo=.7,[TL,TOT]=plan(lo);const TEMPO=1;const FR=Math.round(TOT/TEMPO*30); // TEMPO: 화면 빠르기(음성은 ffmpeg atempo로 맞춤)
+const lo=gap??.7,[TL,TOT]=plan(lo);const TEMPO=1;const FR=Math.round(TOT/TEMPO*30); // TEMPO: 화면 빠르기(음성은 ffmpeg atempo로 맞춤)
 for(const s of TL){const L=i=>s.st[Math.min(i,s.st.length-1)],E=i=>s.en[Math.min(i,s.en.length-1)];const d=s.d=SC[s.id](L,E);s.L=L;s.E=E;
  const prep=(S)=>{const cnt={us:0,op:0};S.pl={};S.actById={};S.acts=S.act.map(a=>{const p=pool[a.t][a.n];const key=a.id??a.n;if(a.t=='us'||a.id){S.pl[key]=p;S.actById[key]=a}return{a,p}});S.act=S.actById;S.B=(S.B||[]).map(b=>{b.p=b[1](S);return b})};
  prep(d);if(d.alt)prep(d.alt);for(const h of d.shots)if(h.cmp){prep(h.cmp.bad);prep(h.cmp.good)}
@@ -187,7 +187,6 @@ function draw(f){
   if(c.k=='tag'){const p=pj(act[c.a].J.pelvis);pill(c.t,p[0]+(c.dx||0),p[1]+(c.dy??(cam.position.y>10?62:100)),cam.position.y>10?32:36,c.c||INK,c.fg||'#fff')}
   if(c.k=='shade'){const k=fl(...c.at);pill('블로킹 그늘',k[0],k[1],32,'rgba(15,39,49,.85)','#fff')}
   if(c.k=='netplane'){const q=[[-5.2,NET-1],[-1.4,NET-1],[-1.4,NET+.75],[-5.2,NET+.75]].map(([x,y])=>pj(V(x,y,0)));poly(q,'rgba(255,210,31,.28)',YEL,4);const m=pj(V(-3.4,NET+.75,0));pill('네트 위 경계',m[0],m[1]-34,30,YEL,INK)}
-  if(c.k=='count'){let x=W/2-430;c.items.forEach((t,i)=>{const n=easeO((u-c.at[i])/.35),y=205;g.fillStyle=n>0?YEL:'rgba(15,39,49,.75)';rr(x,y-44,270,88,14);g.fill();g.fillStyle=n>0?INK:'#ffffffaa';g.textAlign='center';g.textBaseline='middle';fnt(800,38);g.fillText((i+1)+' '+t,x+135,y+3);x+=295})}
   if(c.k=='pop'){const n=easeO((u-c.from)/.35),z=150*(1+.5*(1-n));fnt(800,z);g.textAlign='center';g.textBaseline='middle';g.lineJoin='round';g.lineWidth=28;g.strokeStyle=INK;g.strokeText(c.t,W/2,330);g.fillStyle=YEL;g.fillText(c.t,W/2,330)}
   if(c.k=='zig'){const n=(u-c.from)/1.1,o2=c.ids.map(i=>{const p=S.pl[i].J.pelvis;return fl(p.x,p.z+.1)});g.setLineDash([18,14]);for(let i=0;i<o2.length-1;i++){const m=cl(n*(o2.length-1)-i);if(m>0){const a=o2[i],b2=o2[i+1],z=[a[0]+(b2[0]-a[0])*m,a[1]+(b2[1]-a[1])*m];line(a,z,'rgba(15,39,49,.7)',10);line(a,z,'#fff',5)}}g.setLineDash([])}
   if(c.k=='shadow'){const n=easeO((u-c.from-.3)/.8);for(const[p,q]of[[[-1.55,-.9],[3.2,-5.1]],[[-3.75,-.9],[-4.2,-6.5]]])arrow(fl(...p),fl(p[0]+(q[0]-p[0])*n+.001,p[1]+(q[1]-p[1])*n-.01),RED,11);const k=pj(V(-1.0,.02,-6.4));pill('블로킹 그늘',k[0],k[1],32,'rgba(15,39,49,.85)','#fff')}
