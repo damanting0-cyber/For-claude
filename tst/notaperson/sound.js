@@ -15,6 +15,7 @@ export const sfx = {
   rumble() { burst(2.4, .6, 130, 60, 1); }, crack() { burst(1.8, .9, 5000, 80); },
   jab() { burst(.16, .5, 3000, 500); }, scream() { tone(620, .5, .16, 'triangle', 1150); tone(1150, .4, .1, 'triangle', 500, .3); },
   done() { tone(660, .12, .2); tone(990, .25, .2, 'sine', 990, .1); }, tick() { tone(520, .1, .2, 'square', 500); }, splash() { burst(.3, .3, 2400, 600); },
+  chat() { tone(880, .07, .12); tone(1175, .1, .1, 'sine', 1175, .07); },
   bus() { tone(196, .9, .12, 'sawtooth', 190); tone(247, .9, .1, 'sawtooth', 240); },
   win() { [523, 659, 784, 1047].forEach((f, i) => tone(f, .3, .18, 'triangle', f, i * .12)); }, lose() { [440, 392, 330].forEach((f, i) => tone(f, .4, .18, 'triangle', f * .97, i * .2)); },
 };
