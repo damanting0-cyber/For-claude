@@ -227,7 +227,7 @@ export class Round {
       const a = this.actor(i, t); if (a.dead || a.gone) continue;
       const ex = a.x - h.x, ez = a.z - h.z, d = hyp(ex, ez); if (d > REACH) continue;
       const off = Math.abs(Math.atan2(Math.sin(Math.atan2(ex, ez) - look), Math.cos(Math.atan2(ex, ez) - look)));
-      if (d > 0.6 && off > 1.15) continue;
+      if (off > (d < 0.6 ? 1.1 : 0.6)) continue;
       const s = d + off * 0.9; if (s < bs) { bs = s; best = i; }
     }
     return best;

@@ -132,12 +132,12 @@ export class World {
   jab(k, a, p) { // 남이 보는 찌르기. p: 경과 0~0.8초
     const g = this.umb[k]; g.visible = p >= 0 && p < .8; if (!g.visible) return;
     const o = p < .28 ? -p * .9 : p < .4 ? .75 : .75 - (p - .4) * 1.4, y = a.yaw;
-    g.position.set(a.x + Math.sin(y) * (.35 + o) - Math.cos(y) * .32, 1.02, a.z + Math.cos(y) * (.35 + o) + Math.sin(y) * .32); g.rotation.set(0, y, 0);
+    g.scale.setScalar(1); g.position.set(a.x + Math.sin(y) * (.35 + o) - Math.cos(y) * .32, 1.02, a.z + Math.cos(y) * (.35 + o) + Math.sin(y) * .32); g.rotation.set(0, y, 0);
   }
   hand(k, p, show, walk) { // 내 손의 우산 (1인칭)
     const g = this.umb[k]; g.visible = show; if (!show) return;
     const j = p >= 0 && p < .8, o = !j ? 0 : p < .28 ? -p * .7 : p < .4 ? .55 : Math.max(0, .55 - (p - .4) * 1.4);
-    this.cam.updateMatrixWorld(); V.set(j ? .2 : .36, (j ? -.25 : -.34) + walk, -.35 - o); this.cam.localToWorld(V); g.position.copy(V); g.quaternion.copy(this.cam.quaternion).multiply(Q.setFromEuler(E3.set(j ? 0 : -.35, Math.PI + (j ? .08 : .3), 0)));
+    this.cam.updateMatrixWorld(); g.scale.setScalar(.6); V.set(j ? .16 : .4, (j ? -.2 : -.36) + walk, -.62 - o); this.cam.localToWorld(V); g.position.copy(V); g.quaternion.copy(this.cam.quaternion).multiply(Q.setFromEuler(E3.set(j ? -.06 : -.5, Math.PI + (j ? .15 : .25), 0, 'YXZ'))); E3.order = 'XYZ';
   }
   rain() {
     const n = this.rn = 650, p = this.rp = new Float32Array(n * 6), g = new T.BufferGeometry(); this.rq = Array.from({ length: n }, () => [Math.random() * 40 - 20, Math.random() * 16, Math.random() * 40 - 20, 15 + Math.random() * 7]);

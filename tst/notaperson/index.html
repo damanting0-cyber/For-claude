@@ -20,7 +20,7 @@ button:focus-visible{outline:3px solid var(--red);outline-offset:3px}
 
 #menu{position:fixed;inset:0;overflow:auto;padding:calc(28px + var(--t)) calc(24px + var(--r)) calc(24px + var(--b)) calc(clamp(20px,6cqw,84px) + var(--l));display:flex;flex-direction:column;justify-content:center}
 #menu>div{margin:auto 0;width:min(430px,100%)}
-h1{font:700 clamp(120px,21cqw,232px)/.62 Dongle,Jua,sans-serif;margin:0 0 .13em -.03em;white-space:nowrap;letter-spacing:-.02em}
+h1{font:700 clamp(120px,21cqw,232px)/.62 Dongle,Jua,sans-serif;margin:0 0 .13em -.03em;white-space:nowrap;letter-spacing:-.02em;-webkit-text-stroke:.09em var(--paper);paint-order:stroke fill;stroke-linejoin:round}
 #menu p.lead{margin:0 0 14px;background:rgb(243 250 247/.82);border-radius:8px 8px 22px 22px;padding:10px 18px;font-size:20px;line-height:1.4;text-wrap:pretty}
 .modes{display:grid;gap:8px}
 .modes button{display:flex;justify-content:space-between;align-items:baseline;gap:12px;text-align:left;padding:13px 18px;border-radius:26px 26px 8px 8px;background:var(--paper);font-size:21px}
@@ -28,7 +28,7 @@ h1{font:700 clamp(120px,21cqw,232px)/.62 Dongle,Jua,sans-serif;margin:0 0 .13em 
 .modes button.main{background:var(--coat)}
 .modes button:hover{background:#fff}.modes button.main:hover{background:#ffdc55}
 .foot{display:flex;gap:8px;margin-top:12px;align-items:center;flex-wrap:wrap}
-.foot>button{background:none;text-decoration:underline;text-underline-offset:4px;padding:0 8px 0 0}
+.foot>button{background:rgb(243 250 247/.82);border-radius:14px;text-decoration:underline;text-underline-offset:4px;padding:0 14px}
 claude-share{--claude-color:var(--ink);--claude-height:44px}
 
 .sheet{position:fixed;inset:0;display:grid;place-items:center;padding:16px;background:rgb(18 54 61/.35);overflow:auto}
@@ -93,7 +93,7 @@ claude-share{--claude-color:var(--ink);--claude-height:44px}
 #menuC{right:calc(12px + var(--r));bottom:calc(8px + var(--b));top:calc(8px + var(--t));width:36cqw;padding:6px 10px;border-radius:18px 18px 8px 8px;display:flex;flex-direction:column}#menuC h2{font-size:15px;margin:0}#nick{height:34px;width:96px}#menuC #chat{flex:1;min-height:0}#menuC #log{height:100%;margin:0}#menuC #say{margin-top:6px}
 .sheet{padding:8px calc(10px + var(--r)) 8px calc(10px + var(--l))}.sheet>div{padding:14px 20px 12px;border-radius:26px 26px 10px 10px;max-height:calc(100cqh - 16px);width:min(780px,100%)}.sheet h2{font-size:23px;margin-bottom:6px}.sheet p{margin-bottom:6px;line-height:1.35;font-size:15px}.sheet .go{font-size:17px;padding:6px 20px}
 #res>div,#wait>div{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);grid-template-rows:auto 1fr auto;column-gap:18px}.cbox{margin:0}#resC,#waitC{grid-column:2;grid-row:1/4}#resC:not(:has(#log)),#waitC:not(:has(#log)){display:none}#res .row{grid-template-columns:minmax(0,112px) minmax(0,1fr);gap:12px;margin:0;font-size:14px}#score{font-size:26px}#res .row p{font-size:14px}.sheet .cbox #log{height:calc(100cqh - 156px);max-height:200px}
-#rules dl{gap:5px 12px;font-size:14px;margin-bottom:10px}#rules dt{font-size:15px}#rules .keys{font-size:14px;padding:8px 12px}#rulesX{position:sticky;bottom:0}}
+#rules dl{gap:5px 12px;font-size:14px;margin-bottom:10px}#rules dt{font-size:15px}#rules .keys{font-size:14px;padding:8px 12px}#rules>div{position:relative}.sheet #rulesX{position:absolute;top:8px;right:16px;min-height:34px;padding:2px 18px}#rules dl{margin-bottom:6px}}
 @container(max-height:300px){#menu p.lead{font-size:14px}}
 @container(max-height:345px){#menuC #sayQ{display:none}}
 .rot #say{left:calc(8px + var(--l));transform:none;width:52cqw}.rot .cbox #say{width:100%}
