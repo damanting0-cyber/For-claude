@@ -1,6 +1,6 @@
 // 소리도 전부 계산으로 합성. 위치가 있는 소리는 이어폰에서 방향이 들림
 const SR = 24000, PI2 = Math.PI * 2;
-let ac, master, rev, dry, muf, B = {}, loops = {}, vol = 1;
+let duck, vo = null, ac, master, rev, dry, muf, B = {}, loops = {}, vol = 1;
 const rn = () => Math.random() * 2 - 1, clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 function lp(fc) { let y = 0; return (x, f = fc) => (y += (1 - Math.exp(-PI2 * f / SR)) * (x - y)); }
 function bp(f0, q) { let l = 0, b = 0; return (x, f = f0) => { const k = 2 * Math.sin(Math.PI * Math.min(f, SR / 7) / SR); l += k * b; const h = x - l - b / q; b += k * h; return b; }; }
@@ -52,7 +52,7 @@ export async function initAudio(step = async () => {}) {
   if (ac) { ac.resume(); return; }
   try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch (e) {}
   ac = new (window.AudioContext || window.webkitAudioContext)(); ac.resume();
-  master = ac.createGain(); master.gain.value = vol; const cp = ac.createDynamicsCompressor(); cp.threshold.value = -14; cp.ratio.value = 5; master.connect(cp); cp.connect(ac.destination);
+  master = ac.createGain(); master.gain.value = vol; const cp = ac.createDynamicsCompressor(); cp.threshold.value = -14; cp.ratio.value = 5; master.connect(cp); duck = ac.createGain(); cp.connect(duck); duck.connect(ac.destination);
   muf = ac.createBiquadFilter(); muf.type = 'lowpass'; muf.frequency.value = 20000; muf.connect(master); dry = ac.createGain(); dry.connect(muf);
   rev = ac.createConvolver(); const n = 2.2 * ac.sampleRate | 0, ir = ac.createBuffer(2, n, ac.sampleRate); for (let c = 0; c < 2; c++) { const d = ir.getChannelData(c); let y = 0; for (let i = 0; i < n; i++) { const t = i / ac.sampleRate; y += (rn() - y) * (.12 + .5 * Math.exp(-t * 4)); d[i] = y * Math.exp(-t * 3.1) * (t < .012 ? 0 : 1); } } rev.buffer = ir; const rg = ac.createGain(); rg.gain.value = .55; rev.connect(rg); rg.connect(muf);
   const L = ac.listener; if (L.upY) { L.upY.value = 1; } let k = 0;
@@ -77,4 +77,19 @@ export function listen(x, y, z, yaw) { if (!ac) return; const L = ac.listener, f
 export function muffle(on) { if (ac) muf.frequency.setTargetAtTime(on ? 700 : 20000, ac.currentTime, .15); }
 export function volume(v) { vol = clamp(v, 0, 1); if (master) master.gain.value = vol; }
 export function talkMode(on) { try { if (navigator.audioSession) navigator.audioSession.type = on ? 'play-and-record' : 'playback'; } catch (e) {} }
+// 친구 목소리: 속삭이면 크게 키우고, 말하는 동안 게임 소리를 줄임. 조용할 때는 잡음이 커지지 않게 다시 내림
+export function friend(stream) {
+  if (vo) { clearInterval(vo.t); vo.s.disconnect(); vo.g.disconnect(); vo.v.disconnect(); vo.c.disconnect(); duck.gain.setTargetAtTime(1, ac.currentTime, .3); vo = null; } if (!stream || !ac) return false;
+  const s = ac.createMediaStreamSource(stream), h = ac.createBiquadFilter(), a = ac.createAnalyser(), g = ac.createGain(), v = ac.createGain(), c = ac.createDynamicsCompressor(), d = new Float32Array(2048);
+  h.type = 'highpass'; h.frequency.value = 140; a.fftSize = 2048; g.gain.value = 1; v.gain.value = fvol * .8; c.threshold.value = -9; c.ratio.value = 20; c.knee.value = 4; c.attack.value = .002; c.release.value = .12;
+  s.connect(h); h.connect(a); h.connect(g); g.connect(c); c.connect(v); v.connect(ac.destination); let floor = .0015, lvl = 0, hold = 0;
+  vo = { s, g, v, c, on: false, gain: 1, t: setInterval(() => {
+    a.getFloatTimeDomainData(d); let e = 0; for (const x of d) e += x * x; e = Math.sqrt(e / d.length); if (e < 1e-6) { lvl = 0; hold = 0; } else floor = clamp(e < floor ? floor + (e - floor) * .3 : floor * 1.004, .0002, .012);
+    const talk = e > Math.max(floor * 2, .0008); if (talk) { hold = 12; lvl = lvl ? lvl + (e - lvl) * (e > lvl ? .5 : .08) : e; } else hold = Math.max(0, hold - 1);
+    const on = hold > 0; vo.gain = lvl ? clamp(.2 / lvl, 1, 40) : 1; g.gain.setTargetAtTime(on ? vo.gain : Math.min(vo.gain, 2), ac.currentTime, on ? .03 : .15); if (on !== vo.on) { vo.on = on; duck.gain.setTargetAtTime(on ? .35 : 1, ac.currentTime, on ? .08 : .5); }
+  }, 40) }; return true;
+}
+let fvol = 1; export function friendVolume(v) { fvol = clamp(v, 0, 2); if (vo) vo.v.gain.value = fvol * .8; }
+export const friendTalking = () => !!(vo && vo.on);
+export const friendTap = () => vo && { ac, v: vo.v, duck, gain: vo.gain }; // 시험용
 export function suspend(on) { if (ac) on ? ac.suspend() : ac.resume(); }
