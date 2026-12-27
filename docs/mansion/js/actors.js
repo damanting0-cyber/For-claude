@@ -89,8 +89,8 @@ export function makeBuddy(M, color, lensMat, screenTex) { // 우비 입은 동�
     vertexShader: 'varying vec3 vN,vV,vW; varying float d; void main(){ d=position.z/6.; vec4 m=modelViewMatrix*vec4(position,1.); vV=-m.xyz; vN=normalMatrix*normal; vW=(modelMatrix*vec4(position,1.)).xyz; gl_Position=projectionMatrix*m; }',
     fragmentShader: 'varying vec3 vN,vV,vW; varying float d; uniform float uI,uTime; uniform sampler2D uNoise; void main(){ float f=pow(abs(dot(normalize(vN),normalize(vV))),2.); float n=texture2D(uNoise,vW.xz*.25+vec2(uTime*.02,vW.y*.4)).r; gl_FragColor=vec4(vec3(1.,.86,.62)*f*n*uI*.16*pow(1.-d,2.2),1.); }' }));
   beam.position.set(0, -.335, .45); beam.renderOrder = 6; limbs.a1.add(beam);
-  let ph = 0, down = 0;
-  g.userData = { torch, det, beam, body, pose(dt, speed, isDown, pitch) {
+  let ph = 0, down = 0, op = 1; for (const m of [coat, dark]) m.alphaHash = true;
+  g.userData = { see(v) { if (Math.abs(v - op) < .01) return; op = v; coat.opacity = dark.opacity = v; const c = v > .97; if (c !== g.userData.cast) { g.userData.cast = c; g.traverse((o) => { if (o.isMesh && o !== beam) o.castShadow = c; }); } }, torch, det, beam, body, pose(dt, speed, isDown, pitch) {
     ph += speed * dt * 4.2; const k = Math.min(1, speed / 1.8), s = Math.sin(ph); limbs.l0.rotation.x = s * .55 * k; limbs.l1.rotation.x = -s * .55 * k; limbs.a0.rotation.x = -s * .15 * k - .1; limbs.a1.rotation.x = s * .08 * k - pitch * .7;
     down += ((isDown ? 1 : 0) - down) * Math.min(1, dt * 5); body.rotation.x = -down * PI / 2; body.position.y = Math.abs(Math.cos(ph)) * .035 * k + down * .2; body.position.z = down * .8;
   } };
