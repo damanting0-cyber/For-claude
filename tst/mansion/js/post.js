@@ -19,7 +19,7 @@ export class Post {
         o+=texture2D(b1,w).rgb*.35+texture2D(b2,w).rgb*.4; o*=exp;
         float l=dot(o,vec3(.3,.59,.11)); o=mix(vec3(l),o,.88-fear*.45); o*=mix(vec3(.88,.98,1.12),vec3(1.06,1.,.92),smoothstep(0.,.5,l));
         o=mix(o,vec3(l*1.6,l*.08,l*.05),hurt*.8); vec2 q=c*vec2(mix(1.,asp,.35),1.); o*=1.-smoothstep(.14,.62+.1*(1.-fear),length(q)*(1.+fear*.28))*.88;
-        o=aces(o); o=pow(o,vec3(1./2.2)); float g=h(gl_FragCoord.xy+fract(uT*7.13)*vec2(311.,173.))-.5; o+=g*(.05+fear*.07)*(1.-l*.5);
+        o=aces(o); o=pow(o,vec3(1./2.2)); float g=h(gl_FragCoord.xy+fract(uT*7.13)*vec2(311.,173.))-.5; o+=g*(.05+fear*.07)*(1.-min(l,1.)*.75);
         if(slats>0.){ float s=fract(v.y*15.); float m=smoothstep(.0,.1,s)*smoothstep(.62,.5,s)*smoothstep(.06,.12,abs(v.x-.5)); o*=mix(1.,.03+m*.97,slats); }
         o=mix(o,vec3(0.),fade); o=mix(o,vec3(.93,.96,1.),white); gl_FragColor=vec4(o,1.); }`, u);
   }

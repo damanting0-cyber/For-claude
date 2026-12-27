@@ -76,4 +76,5 @@ export function quiet() { for (const k in loops) if (k !== 'L_rain' && k !== 'L_
 export function listen(x, y, z, yaw) { if (!ac) return; const L = ac.listener, fx = -Math.sin(yaw), fz = -Math.cos(yaw); if (L.positionX) { L.positionX.value = x; L.positionY.value = y; L.positionZ.value = z; L.forwardX.value = fx; L.forwardY.value = 0; L.forwardZ.value = fz; } else { L.setPosition(x, y, z); L.setOrientation(fx, 0, fz, 0, 1, 0); } }
 export function muffle(on) { if (ac) muf.frequency.setTargetAtTime(on ? 700 : 20000, ac.currentTime, .15); }
 export function volume(v) { vol = clamp(v, 0, 1); if (master) master.gain.value = vol; }
+export function talkMode(on) { try { if (navigator.audioSession) navigator.audioSession.type = on ? 'play-and-record' : 'playback'; } catch (e) {} }
 export function suspend(on) { if (ac) on ? ac.suspend() : ac.resume(); }

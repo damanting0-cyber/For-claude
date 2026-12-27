@@ -64,18 +64,18 @@ const input = { mx: 0, mz: 0, run: 0, act: 0, skill: 0, keys: {} };
 const freshMe = (i) => ({ x: SPAWN[i].x, z: SPAWN[i].z, yaw: 0, pitch: 0, sp: 0, stam: 1, san: 100, bat: 100, light: 1, focus: 0, hide: -1, sg: [0, 0], dec: [0, 0, 0], rv: -1, bait: 0, dist: 0 });
 me = freshMe(0); ot = { ...freshMe(1), tx: SPAWN[1].x, tz: SPAWN[1].z, tyaw: 0, tp: 0, on: false };
 const idx = () => (host ? 0 : 1), roleOf = (i) => (solo ? 'both' : W.roles[i]), hasTorch = (i) => roleOf(i) !== 'det', hasDet = (i) => roleOf(i) !== 'torch', count = (m) => { let c = 0; for (let i = 0; i < N; i++) c += m >> i & 1; return c; };
-const FX = { fear: 0, hurt: 0, fade: 0, white: 0, scare: 0, shake: 0, flash: 0, flashQ: [], flick: 1, flickT: 0, nextBolt: 9, nextOdd: 14, ph: 0, land: 0, roll: 0, camY: 1.58, stepD: 0, ghostStep: 0, otStep: 0, heart: 0, beep: 0, detT: 0, inv: 0, kt: 0, room: '', hold: 0, actK: '', adapt: 1, slats: 0, fire: 0, toastT: 0, cry: 0 };
+const FX = { fear: 0, hurt: 0, fade: 0, white: 0, scare: 0, shake: 0, flash: 0, flashQ: [], flick: 1, flickT: 0, nextBolt: 9, nextOdd: 14, ph: 0, land: 0, roll: 0, camY: 1.58, stepD: 0, ghostStep: 0, otStep: 0, heart: 0, beep: 0, detT: 0, inv: 0, kt: 0, room: '', hold: 0, actK: '', adapt: 1, gd: 99, slats: 0, fire: 0, toastT: 0, cry: 0 };
 
 // ================= 통신
 function packet() {
-  const d = { p: [+me.x.toFixed(2), +me.z.toFixed(2), +me.yaw.toFixed(2), +me.pitch.toFixed(2), +me.sp.toFixed(1)], f: (me.light ? 1 : 0) | (me.focus ? 2 : 0) | (FX.scare > 0 ? 4 : 0), hi: me.hide, s: me.san | 0, b: me.bat | 0, sg: me.sg, dec: me.dec, sw };
+  const d = { p: [+me.x.toFixed(2), +me.z.toFixed(2), +me.yaw.toFixed(2), +me.pitch.toFixed(2), +me.sp.toFixed(1)], f: (me.light ? 1 : 0) | (me.focus ? 2 : 0) | (FX.scare > 0 ? 4 : 0) | (MIC.on ? 8 : 0), hi: me.hide, s: me.san | 0, b: me.bat | 0, sg: me.sg, dec: me.dec, sw };
   if (host) d.W = W; else d.cl = claim; return d;
 }
 let sw = 0, swSeen = 0;
 function onMsg(d) {
   if (!Array.isArray(d.p)) return; const first = !ot.on; ot.on = true;
   ot.tx = num(d.p[0], -1, 24, ot.tx); ot.tz = num(d.p[1], -4, 31, ot.tz); ot.tyaw = num(d.p[2], -1e4, 1e4); ot.tp = num(d.p[3], -1.6, 1.6); ot.sp = num(d.p[4], 0, 5); if (first || hyp(ot.x - ot.tx, ot.z - ot.tz) > 3) { ot.x = ot.tx; ot.z = ot.tz; }
-  ot.light = d.f & 1; ot.focus = d.f & 2 ? 1 : 0; ot.busy = d.f & 4; ot.hide = Number.isInteger(d.hi) && HIDES[d.hi] ? d.hi : -1; ot.san = num(d.s, 0, 100, 100); ot.bat = num(d.b, 0, 100, 100);
+  ot.light = d.f & 1; ot.focus = d.f & 2 ? 1 : 0; ot.busy = d.f & 4; if (!!(d.f & 8) !== !!ot.mic && !first && mode === 'play') toast(d.f & 8 ? '친구가 마이크를 켰다' : '친구가 마이크를 껐다'); ot.mic = d.f & 8; ot.hide = Number.isInteger(d.hi) && HIDES[d.hi] ? d.hi : -1; ot.san = num(d.s, 0, 100, 100); ot.bat = num(d.b, 0, 100, 100);
   if (Array.isArray(d.sg)) { const n = num(d.sg[0], 0, 1e6); if (n !== ot.sg[0]) { if (!first && SIGS[d.sg[1]]) { toast('친구: ' + SIGS[d.sg[1]]); Snd.play('blip', { g: .8 }); buzz(30); } ot.sg = [n, d.sg[1]]; } }
   if (Array.isArray(d.dec)) { const n = num(d.dec[0], 0, 1e6); if (n !== ot.dec[0]) { ot.dec = [n, num(d.dec[1], 0, 23), num(d.dec[2], -3, 30)]; if (!first) baitAt(ot.dec[1], ot.dec[2]); } }
   if (host) {
@@ -94,7 +94,7 @@ function begin(w) {
   claim = { run: W.run, m: 0, b: 0, f: 0, rv: -1 }; spots = layout(W.seed); A = { t: 0, st: 0, path: [], stun: 0, re: 0, lost: 0, target: -1, inv: [0, 0], tele: 0, away: 32, seenHide: -1 };
   papers.forEach((p, k) => { const s = spots.papers[k]; p.position.set(s.x, s.y, s.z); p.rotation.set(0, s.r * PI / 2, 0); p.userData.q.rotation.set(s.flat ? -PI / 2 : 0, 0, s.flat ? k * 1.3 : 0); p.userData.rev = 0; p.visible = true; }); batts.forEach((b, k) => { const s = spots.batteries[k]; b.position.set(s.x, s.y, s.z); b.rotation.y = k * 2; b.visible = true; });
   Object.assign(FX, { fear: 0, hurt: 0, fade: 1, white: 0, scare: 0, nextBolt: 8, nextOdd: 16, room: '', hold: 0, roll: 0, fire: 0, inv: 0, cry: 0 }); house.exit.forEach((g) => (g.rotation.y = 0)); house.chain.visible = true; house.exitK = 0;
-  mode = 'play'; show(''); $('hud').hidden = false; $('hint').hidden = false; $('sigs').hidden = true; $('sig').hidden = solo; setRoleUi(); card(); Snd.play('bell', { g: .5 }); Snd.play('door', { pos: [11.5, 1.4, 30], g: .8 });
+  mode = 'play'; show(''); $('hud').hidden = false; $('hint').hidden = false; $('sigs').hidden = true; $('sig').hidden = solo; micUi(); setRoleUi(); card(); Snd.play('bell', { g: .5 }); Snd.play('door', { pos: [11.5, 1.4, 30], g: .8 });
 }
 function start() { if (host) begin({ run: W.run + 1, seed: Math.random() * 2 ** 31 | 0, roles: W.roles, ph: 'play' }); }
 function doBurn() { if (W.burn) return; W.burn = 1; if (host && A) { A.st = 0; A.away = 5.5; W.g = [11.5, -1.4, 0, 0]; } }
@@ -297,11 +297,19 @@ function ending() {
 }
 function lobbyUi() {
   if (mode !== 'lobby') return; const on = net && net.alive, i = idx(); put('lh', 'text', on ? '친구가 들어왔다' : host ? '친구를 기다리는 중' : lobbyMsg || '방을 찾는 중'); put('go', 'disabled', !host || !on); put('go', 'text', host ? '시작하기' : '방장이 시작하면 들어가요'); put('sw', 'disabled', !on);
-  ['torch', 'det'].forEach((r, k) => { const w = W.roles.indexOf(r), el = $('r' + k); el.classList.toggle('me', w === i); el.lastElementChild.textContent = w === i ? '나' : on ? '친구' : ''; }); if (!host && on && W.ph !== 'lobby' && mode === 'lobby' && W.run && W.ph === 'play' && !claim) begin(W);
+  ['torch', 'det'].forEach((r, k) => { const w = W.roles.indexOf(r), el = $('r' + k); el.classList.toggle('me', w === i); el.lastElementChild.textContent = w === i ? '나' : on ? (ot.mic ? '친구 (마이크 켜짐)' : '친구') : ''; }); if (!host && on && W.ph !== 'lobby' && mode === 'lobby' && W.run && W.ph === 'play' && !claim) begin(W);
 }
+// 음성 대화
+const MIC = { on: false, track: null, el: new Audio(), ok: !!(navigator.mediaDevices && window.RTCPeerConnection) && !(window.claude && !/github\.io$/.test(location.hostname)) }; MIC.el.autoplay = true; MIC.el.playsInline = true;
+function micUi() { for (const id of ['mic', 'lmic']) { $(id).hidden = !MIC.ok || solo; $(id).classList.toggle('on', MIC.on); $(id).setAttribute('aria-pressed', MIC.on); } $('lmic').textContent = MIC.on ? '마이크 켜짐. 누르면 꺼져요' : '마이크 켜고 말하기'; $('mic').querySelector('span').textContent = MIC.on ? '말하는 중' : '마이크'; }
+async function micToggle() {
+  if (!MIC.track) { try { Snd.talkMode(true); MIC.track = (await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } })).getAudioTracks()[0]; } catch (e) { Snd.talkMode(false); const t = '마이크를 쓸 수 없어요. 브라우저 설정에서 허용해 주세요'; mode === 'play' ? toast(t, 4) : ($('lmic').textContent = t); return; } }
+  MIC.on = !MIC.on; MIC.track.enabled = MIC.on; if (net) net.setMic(MIC.track); MIC.el.play().catch(() => {}); micUi(); if (MIC.on && mode === 'play' && !(net && net.voice)) toast('폰끼리 직접 연결이 안 돼서 음성이 안 가요. 전화로 말해 주세요', 5);
+}
+function micOff() { if (MIC.track) { MIC.track.stop(); MIC.track = null; Snd.talkMode(false); } MIC.on = false; MIC.el.srcObject = null; }
 let lobbyMsg = '';
-function openRoom(isHost, c) { host = isHost; solo = false; code = c; W = fresh(); claim = null; ot.on = false; lobbyMsg = ''; sw = 0; swSeen = 0; mode = 'lobby'; last = {}; $('code').textContent = c; show('lobby'); if (net) net.close(); net = connect({ code: c, host, onMsg, onState: (s) => { lobbyMsg = s === 'full' ? '이미 둘이 하고 있는 방이에요' : s === 'fail' ? '연결 서버에 닿지 못했어요' : ''; } }); }
-function leave() { if (net) { net.close(); net = null; } mode = 'title'; W = fresh(); claim = null; ot.on = false; FX.fade = 1; FX.white = 0; Snd.quiet(); $('card').hidden = true; show('title'); try { history.replaceState(null, '', location.pathname + location.search); } catch (e) {} $('tmsg').textContent = ''; }
+function openRoom(isHost, c) { host = isHost; solo = false; code = c; W = fresh(); claim = null; ot.on = false; lobbyMsg = ''; sw = 0; swSeen = 0; mode = 'lobby'; last = {}; $('code').textContent = c; show('lobby'); if (net) net.close(); micUi(); net = connect({ code: c, host, onMsg, onVoice: (s) => { MIC.el.srcObject = s; MIC.el.play().catch(() => {}); }, onState: (s) => { lobbyMsg = s === 'full' ? '이미 둘이 하고 있는 방이에요' : s === 'fail' ? '연결 서버에 닿지 못했어요' : ''; } }); }
+function leave() { if (net) { net.close(); net = null; } micOff(); mode = 'title'; W = fresh(); claim = null; ot.on = false; FX.fade = 1; FX.white = 0; Snd.quiet(); $('card').hidden = true; show('title'); try { history.replaceState(null, '', location.pathname + location.search); } catch (e) {} $('tmsg').textContent = ''; }
 async function wake(f) { const b = [$('mk'), $('jn'), $('solo')]; b.forEach((x) => (x.disabled = true)); $('tmsg').textContent = '소리를 준비하는 중…'; try { await Snd.initAudio(() => new Promise((r) => setTimeout(r))); Snd.volume(cfg.vol); } catch (e) { console.warn(e); } b.forEach((x) => (x.disabled = false)); $('tmsg').textContent = ''; try { if (matchMedia('(pointer:coarse)').matches && document.documentElement.requestFullscreen && !window.claude) document.documentElement.requestFullscreen({ navigationUI: 'hide' }).catch(() => {}); } catch (e) {} try { navigator.wakeLock && navigator.wakeLock.request('screen').catch(() => {}); } catch (e) {} f(); }
 
 $('mk').onclick = () => wake(() => openRoom(true, newCode()));
@@ -313,7 +321,7 @@ $('go').onclick = start; $('ag').onclick = start; $('bk').onclick = $('qt').oncl
 $('card').lastElementChild.onclick = () => { $('card').hidden = true; if (matchMedia('(pointer:fine)').matches && !TEST) try { canvas.requestPointerLock(); } catch (e) {} };
 $('menu').onclick = () => { $('set').hidden = false; }; $('s_c').onclick = () => { $('set').hidden = true; }; for (const [id, k] of [['s_b', 'bright'], ['s_s', 'sens'], ['s_v', 'vol']]) { $(id).value = cfg[k]; $(id).oninput = (e) => { cfg[k] = +e.target.value; Snd.volume(cfg.vol); try { localStorage.setItem('manor', JSON.stringify(cfg)); } catch (x) {} }; }
 SIGS.forEach((t, i) => { const b = document.createElement('button'); b.textContent = t; b.onclick = () => { me.sg = [me.sg[0] + 1, i]; $('sigs').hidden = true; toast('나: ' + t, 1.4); }; $('sigs').append(b); }); $('sig').onclick = () => { $('sigs').hidden = !$('sigs').hidden; };
-$('lamp').onclick = () => { me.light = me.light ? 0 : 1; Snd.play('click', { g: .6 }); };
+$('mic').onclick = $('lmic').onclick = micToggle; $('lamp').onclick = () => { me.light = me.light ? 0 : 1; Snd.play('click', { g: .6 }); };
 const hold = (el, k) => { el.addEventListener('pointerdown', (e) => { e.preventDefault(); try { el.setPointerCapture(e.pointerId); } catch (x) {} input[k] = 1; if (k === 'skill') { if (roleOf(idx()) === 'det') throwBait(); else if (me.bat > 0) FX.fs = Snd.play('focus', { g: .22 }); } }); for (const n of ['pointerup', 'pointercancel', 'lostpointercapture']) el.addEventListener(n, () => { input[k] = 0; if (k === 'skill' && FX.fs) { FX.fs.stop(); FX.fs = null; } }); }; hold($('act'), 'act'); hold($('skill'), 'skill');
 // 끌기: 왼쪽 = 이동, 오른쪽 = 시선
 let mv = null, lk = null; const look = (dx, dy) => { const k = .0052 * cfg.sens; me.yaw -= dx * k; me.pitch = clamp(me.pitch - dy * k, -1.25, 1.2); };
@@ -336,5 +344,5 @@ function frame(t) {
     ghost.visible = phantom.visible = true; tick(.016); if (R3.compileAsync) await R3.compileAsync(scene, cam); draw(.016); bar.style.width = '100%';
   } catch (e) { console.error(e); $('lt').textContent = '이 기기에서는 3D 화면을 열 수 없어요. 다른 브라우저로 열어 주세요.'; return; }
   $('load').style.opacity = 0; setTimeout(() => ($('load').hidden = true), 800); show('title'); const h = location.hash.slice(1).toUpperCase(); if (okCode(h)) { $('ci').value = h; $('tmsg').textContent = '친구가 초대했어요. 들어가기를 누르세요'; }
-  if (TEST) { setInterval(() => { if (net) net.send(packet()); lobbyUi(); }, 150); window.__m = { get W() { return W; }, get me() { return me; }, get ot() { return ot; }, get A() { return A; }, get net() { return net; }, get mode() { return mode; }, get spots() { return spots; }, flames: house.flames, FX, input, cfg, tick, draw, dress, cam, scene, R3, post, Map: Map_, mySpot, setQ(q) { quality = q; resize(); }, begin: (o) => begin({ run: W.run + 1, ph: 'play', seed: 7, ...o }), setSolo(v) { solo = v; } }; draw(.016); } else requestAnimationFrame((t) => { pt = t; requestAnimationFrame(frame); });
+  if (TEST) { setInterval(() => { if (net) net.send(packet()); lobbyUi(); }, 150); window.__m = { get W() { return W; }, get me() { return me; }, get ot() { return ot; }, get A() { return A; }, get net() { return net; }, get mode() { return mode; }, MIC, get spots() { return spots; }, flames: house.flames, FX, input, cfg, tick, draw, dress, cam, scene, R3, post, Map: Map_, mySpot, setQ(q) { quality = q; resize(); }, begin: (o) => begin({ run: W.run + 1, ph: 'play', seed: 7, ...o }), setSolo(v) { solo = v; } }; draw(.016); } else requestAnimationFrame((t) => { pt = t; requestAnimationFrame(frame); });
 })();
