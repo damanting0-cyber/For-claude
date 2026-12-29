@@ -20,7 +20,7 @@ const toastEl = $<HTMLElement>('#toast');
 type Tab = 'home' | 'records' | 'forecast' | 'settings';
 const loaded = store.load();
 let data: Data = loaded.data;
-const ui = { tab: 'home' as Tab, range: 6, basis: 12, horizon: 60, month: '', zeroOpen: false };
+const ui = { tab: 'home' as Tab, range: 6, basis: 12, horizon: 60, month: '', zeroOpen: false, detail: '', detailRange: 0 };
 
 const isIOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Mac/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
 const isApp = matchMedia('(display-mode: standalone)').matches || (navigator as { standalone?: boolean }).standalone === true;
@@ -148,7 +148,7 @@ function group(kind: Kind, title: string, total: number) {
       const pct = total ? (sum / total) * 100 : 0;
       return `<div class="cat"><div class="cat-head"><h3>${esc(c)}</h3><span>${pct > 0 && pct < 1 ? '1% 미만' : Math.round(pct) + '%'}</span></div>
         <div class="bar"><i style="width:${pct.toFixed(1)}%"></i></div>
-        ${list.map((i) => `<button class="item" data-act="edit" data-v="${i.id}"><span>${esc(i.name)}</span><b>${won(values[i.id] ?? 0)}</b></button>`).join('')}</div>`;
+        ${list.map((i) => `<button class="item" data-act="detail" data-v="${i.id}"><span>${esc(i.name)}</span><b>${won(values[i.id] ?? 0)}</b></button>`).join('')}</div>`;
     })
     .join('')}</section>`;
 }
@@ -160,7 +160,7 @@ function zeroItems() {
   if (!items.length) return '';
   return `<details class="zero" ${ui.zeroOpen ? 'open' : ''}><summary>0원 항목 ${items.length}개</summary>${items
     .map(
-      (i) => `<div class="zero-row"><button class="item" data-act="edit" data-v="${i.id}"><span>${esc(i.name)}</span></button>
+      (i) => `<div class="zero-row"><button class="item" data-act="detail" data-v="${i.id}"><span>${esc(i.name)}</span></button>
       <button class="link danger" data-act="delete" data-v="${i.id}" aria-label="${esc(i.name)} 삭제">삭제</button></div>`,
     )
     .join('')}</details>`;
@@ -400,6 +400,28 @@ function confirmSheet(title: string, body: string, action: string, danger = fals
 }
 
 const NAME_HINT: Record<Kind, string> = { asset: '예: 월급 통장', income: '예: 이번 달 급여', debt: '예: 카드 결제 예정' };
+
+/** 항목 하나의 금액 변화 */
+function itemDetail(item: Item) {
+  ui.detail = item.id;
+  const series = data.snapshots.flatMap((s) => (item.id in s.values ? [{ d: toDay(s.date), v: s.values[item.id] }] : []));
+  const points = within(series, ui.detailRange || null);
+  const first = points[0];
+  const last = points[points.length - 1];
+  openSheet(`<div class="detail">${sheetHead(esc(item.name))}
+    <p class="kind">${KIND_LABEL[item.kind]} · ${esc(item.category)}</p>
+    <p class="big">${last ? won(last.v) : '기록 없음'}</p>
+    ${points.length > 1 ? `<p class="change">${dateLong(fromDay(first.d))}보다 ${delta(last.v - first.v, first.v)}</p>` : ''}
+    ${last ? '<div class="chart" id="item-chart"></div>' : ''}
+    ${segment('detail-range', [[3, '3개월'], [6, '6개월'], [12, '1년'], [0, '전체']], ui.detailRange, '그래프 기간')}
+    <button type="button" class="primary" data-act="edit" data-v="${item.id}">항목 수정</button></div>`);
+  if (last)
+    drawChart($<HTMLElement>('#item-chart', sheet), {
+      past: points,
+      label: `${esc(item.name)} 금액 그래프. 최근 값 ${wonShort(last.v)}`,
+      tooltip: pointTip,
+    });
+}
 
 function itemSheet(item?: Item) {
   const kind = item?.kind ?? 'asset';
@@ -699,6 +721,12 @@ const actions: Record<string, (v: string) => void> = {
   horizon: (v) => setUi('horizon', v),
   add: () => itemSheet(),
   edit: (v) => itemSheet(data.items.find((i) => i.id === v)),
+  detail: (v) => itemDetail(data.items.find((i) => i.id === v)!),
+  'detail-range': (v) => {
+    ui.detailRange = Number(v);
+    itemDetail(data.items.find((i) => i.id === ui.detail)!);
+    sheet.querySelector<HTMLElement>(`[data-act=detail-range][data-v="${v}"]`)?.focus({ preventScroll: true });
+  },
   delete: (v) => void deleteItem(data.items.find((i) => i.id === v)!),
   record: (v) => (data.items.length ? recordSheet(v || undefined) : itemSheet()),
   day: (v) => (data.snapshots.some((s) => s.date === v) ? recordSheet(v) : recordSheet(undefined, v)),

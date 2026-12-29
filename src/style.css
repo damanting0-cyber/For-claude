@@ -319,3 +319,9 @@ body, body * { -webkit-user-select: none; user-select: none; -webkit-touch-callo
 body input, body textarea { -webkit-user-select: text; user-select: text; -webkit-touch-callout: default; }
 #picker .day.has { position: relative; }
 #picker .day.has::after { content: ''; position: absolute; bottom: 4px; left: calc(50% - 2px); width: 4px; height: 4px; border-radius: 50%; background: currentColor; }
+
+/* 항목 하나의 그래프 */
+.detail { padding: 16px 20px calc(env(safe-area-inset-bottom) + 20px); }
+.detail .kind { font-size: 14px; color: var(--ink-2); }
+.detail .chart { margin: 8px 0 12px; }
+.detail .primary { margin-top: 16px; }

@@ -1,6 +1,6 @@
 const PREFIX = 'networth-';
-const CACHE = PREFIX + 'cb4b99563ef6';
-const FILES = ["./apple-touch-icon.png", "./assets/PretendardVariable-CJuje-Rk.woff2", "./assets/index-D6_oskeJ.js", "./assets/index-DC4AdN3p.css", "./icon-192.png", "./icon-512.png", "./index.html", "./licenses/Pretendard-LICENSE.txt", "./manifest.webmanifest"];
+const CACHE = PREFIX + 'f41feaff898b';
+const FILES = ["./apple-touch-icon.png", "./assets/PretendardVariable-CJuje-Rk.woff2", "./assets/index--7OcC_Hz.css", "./assets/index-Dar6-04A.js", "./icon-192.png", "./icon-512.png", "./index.html", "./licenses/Pretendard-LICENSE.txt", "./manifest.webmanifest"];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(
@@ -33,6 +33,10 @@ self.addEventListener('fetch', (e) => {
   if (request.method !== 'GET' || new URL(request.url).origin !== location.origin) return;
   // 화면은 새 버전을 우선하고, 연결이 없거나 느리면 저장된 버전을 쓴다.
   if (request.mode === 'navigate') {
+    // 하위 폴더의 게임 페이지는 그대로 둔다
+    const root = new URL('./', location.href).pathname;
+    const path = new URL(request.url).pathname;
+    if (path !== root && path !== root + 'index.html') return;
     const cached = () => caches.open(CACHE).then((c) => c.match('./index.html', { ignoreVary: true }));
     e.respondWith(
       Promise.race([
